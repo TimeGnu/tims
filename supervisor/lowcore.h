@@ -20,6 +20,9 @@
 #define LC_SAVE			0x200
 #define LC_SAVE_SIZE		32
 
+/* Supervisor stack of the running task */
+#define LC_TASK_STACK		0x300
+
 #ifndef __ASSEMBLER__
 #include "cpu.h"
 
@@ -40,6 +43,8 @@ struct lowcore {
 	struct psw old_psw[6];		/* 0x120 */
 	u8 reserved6[0x1a0 - 0x180];
 	struct psw new_psw[6];		/* 0x1a0 */
+	u8 save[0x300 - 0x200];
+	u64 task_stack;			/* 0x300 */
 };
 
 _Static_assert(offsetof(struct lowcore, program_code) == 0x08e, "lowcore");
@@ -47,6 +52,9 @@ _Static_assert(offsetof(struct lowcore, io_subchannel) == 0x0b8, "lowcore");
 _Static_assert(offsetof(struct lowcore, machine_code) == 0x0e8, "lowcore");
 _Static_assert(offsetof(struct lowcore, old_psw) == 0x120, "lowcore");
 _Static_assert(offsetof(struct lowcore, new_psw) == 0x1a0, "lowcore");
+
+_Static_assert(offsetof(struct lowcore, task_stack) == LC_TASK_STACK,
+	       "lowcore");
 
 #define LOWCORE ((volatile struct lowcore *)0)
 #endif

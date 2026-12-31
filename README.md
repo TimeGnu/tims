@@ -4,8 +4,8 @@ TIMS, the Time-sharing Interactive Multi-user System, is a new operating
 system for 64-bit z/Architecture. It runs in the Hercules emulator and is
 meant to feel like a classic mainframe.
 
-**Status:** milestone 2 of 14. TIMS boots from disk, keeps time, handles
-interrupts, and reports its own failures. It cannot run programs yet.
+**Status:** milestone 4 of 14. TIMS runs programs in protected sessions and
+shares the CPU between them. It has no file system or logon yet.
 
 ## Building
 
@@ -33,10 +33,6 @@ Hercules commands act as keys on the operator's panel:
 
 Type `quit` to leave Hercules. If
 Hercules is not on your path, use `make run HERCULES=/path/to/hercules`.
-
-Hercules reports one addressing exception during startup. This is
-expected: TIMS finds the size of main storage by touching each megabyte
-until one is missing.
 
 ## Testing
 
@@ -70,6 +66,9 @@ chain. To turn an address into a source line, use:
 | Path          | Contents                                       |
 | ------------- | ---------------------------------------------- |
 | `supervisor/` | The supervisor; `head.S` is the entry point    |
+| `include/`    | Interface between programs and the supervisor  |
+| `lib/`        | Library linked into every program              |
+| `programs/`   | Programs                                       |
 | `tools/`      | `mkdisk.py`, which builds the boot disk        |
 | `conf/`       | Hercules configuration                         |
 | `tests/`      | Boot tests                                     |

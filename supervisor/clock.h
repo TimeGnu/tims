@@ -5,7 +5,7 @@
 
 #include "types.h"
 
-#define TICKS_PER_SECOND	10
+#define TICKS_PER_SECOND	100
 
 struct date_time {
 	u64 year, month, day, hour, minute, second;

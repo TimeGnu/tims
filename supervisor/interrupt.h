@@ -26,11 +26,14 @@ struct interrupt_frame {
 void interrupt_init(void);
 
 /*
- * Wait for an external interrupt, then return with interrupts masked
+ * Wait for an external or I/O interrupt, then return with interrupts masked
  * again. Check for work with interrupts masked before calling: an
  * interrupt that is already pending is taken at once and never missed.
  */
 void interrupt_wait(void);
+
+/* Wait for the answer to a service call. */
+void interrupt_wait_service(void);
 
 /* True once each time the operator presses the external interrupt key. */
 bool interrupt_key_pressed(void);

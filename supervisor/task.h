@@ -1,0 +1,99 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright (C) 2026 The TIMS contributors */
+#ifndef TIMS_TASK_H
+#define TIMS_TASK_H
+
+#include <tims/svc.h>
+
+#include "interrupt.h"
+#include "space.h"
+
+#define NAME_MAX	8
+#define PARAMETER_MAX	256
+
+enum session_kind { SESSION_SERVICE, SESSION_INTERACTIVE, SESSION_BATCH };
+
+struct session {
+	bool in_use, ended;
+	char name[NAME_MAX + 1];
+	enum session_kind kind;
+	struct space space;
+	struct task *root;
+	u32 completion;
+};
+
+enum task_state { TASK_UNUSED, TASK_READY, TASK_RUNNING, TASK_BLOCKED };
+
+struct task {
+	enum task_state state;
+	int id;
+	struct session *session;	/* NULL for the supervisor's own */
+	struct task *parent, *children, *sibling;
+	struct task *next;		/* in a ready queue */
+	int level, best_level, worst_level;
+	u8 key;
+
+	u64 kernel_stack, kernel_sp;
+	u64 fp[16];
+	u32 fp_control, access[16];
+
+	u64 ecbs[WAIT_LIST_MAX];	/* what WAIT is waiting for */
+	u64 ecb_count;
+	u64 end_ecb;			/* posted in our session at the end */
+	bool dying;			/* told to end with this code */
+	u32 completion;
+};
+
+extern struct task *current;
+extern struct task supervisor_task;
+
+/* Adopt the running supervisor as the first task. */
+void task_init(void);
+
+/* Give up the CPU until task_wake(). Loop on the condition. */
+void task_block(void);
+void task_wake(struct task *task);
+
+/* The running task's time slice is over. */
+void task_slice_over(void);
+
+/* End the running task. */
+void __attribute__((noreturn)) task_end(u32 completion);
+void __attribute__((noreturn)) task_abend(u32 system_code);
+
+/* Tell a task to end, along with everything below it. */
+void task_kill(struct task *task, u32 completion);
+struct task *task_find(int id);
+
+/* Wait for one of the ECBs in the running task's list. */
+void task_wait_ecbs(void);
+bool ecb_post(struct session *session, u64 ecb, u32 code, u8 key);
+bool timer_set(struct session *session, u64 ecb, u64 hundredths, u8 key);
+void timer_check(void);
+
+/*
+ * Load a program and make a task for it. Returns a task ID or an error.
+ * For the first task in a session, parent is NULL.
+ */
+int task_attach(struct session *session, struct task *parent,
+		const char *program, const char *parameter, u8 key,
+		u64 end_ecb);
+
+/* Start a session running a program. NULL if it cannot be done. */
+struct session *session_start(const char *name, enum session_kind kind,
+			      const char *program, const char *parameter,
+			      u8 key);
+
+/* Wait for a session to finish and free it. */
+u32 session_finish(struct session *session);
+
+/* Called from entry.S on the way back to a program */
+void task_leaving(struct interrupt_frame *frame);
+void task_switched(void);
+void switch_context(u64 *old_sp, u64 new_sp);
+void task_first_run(void);
+
+/* Supervisor calls; svc.c */
+void svc_dispatch(struct interrupt_frame *frame, u16 number);
+
+#endif

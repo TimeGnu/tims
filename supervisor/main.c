@@ -5,6 +5,8 @@
 #include "cpu.h"
 #include "interrupt.h"
 #include "io.h"
+#include "storage.h"
+#include "task.h"
 
 void __attribute__((noreturn)) supervisor_main(u32 ipl_subchannel);
 
@@ -61,19 +63,53 @@ static void __attribute__((noinline)) test_failures(void)
 	asm volatile("");
 }
 
+static void test_large(void)
+{
+#ifdef TEST_LARGE
+	extern const u64 large_marker;
+
+	if (large_marker == 0x54494d53c0dec0de)
+		console_line("Large supervisor is complete");
+#endif
+}
+
+/* Check protection and time-sharing; also only for "make check" */
+static void test_sessions(void)
+{
+#ifdef TEST_SESSIONS
+	struct session *a, *b;
+	u64 before = storage_free_frames();
+
+	a = session_start("ALICE", SESSION_INTERACTIVE, "COUNT", "ALICE",
+			  KEY_COMMAND);
+	b = session_start("BOB", SESSION_INTERACTIVE, "COUNT", "BOB",
+			  KEY_COMMAND);
+	session_finish(a);
+	session_finish(b);
+	a = session_start("SELFTEST", SESSION_INTERACTIVE, "SELFTEST", "",
+			  KEY_COMMAND);
+	console_line("Session ended with code %x", (u64)session_finish(a));
+	console_line("Frames lost: %u", before - storage_free_frames());
+#endif
+}
+
 void supervisor_main(u32 ipl_subchannel)
 {
 	console_init();
 	interrupt_init();
+	storage_init();
+	task_init();
 	greet(ipl_subchannel);
 	check_clock();
 	show_time();
 	test_failures();
 	console_line("TIMS is ready.");
+	test_large();
+	test_sessions();
 
 	for (;;) {
 		if (interrupt_key_pressed())
 			show_time();
-		interrupt_wait();
+		task_block();
 	}
 }

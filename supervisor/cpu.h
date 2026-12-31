@@ -5,11 +5,18 @@
 
 #include "types.h"
 
+#define PSW_TRANSLATION		0x0400000000000000ULL
+#define PSW_IO			0x0200000000000000ULL	/* accept I/O */
 #define PSW_EXTERNAL		0x0100000000000000ULL	/* accept external */
 #define PSW_MACHINE		0x0004000000000000ULL	/* accept machine check */
 #define PSW_WAIT		0x0002000000000000ULL
+#define PSW_PROBLEM		0x0001000000000000ULL	/* not privileged */
+#define PSW_KEY_SHIFT		52
 #define PSW_WAIT_DISABLED	0x0002000180000000ULL
 #define PSW_SUPERVISOR		0x0000000180000000ULL	/* 64-bit, disabled */
+
+#define PSW_PROGRAM		(PSW_SUPERVISOR | PSW_TRANSLATION | PSW_IO | \
+				 PSW_EXTERNAL | PSW_MACHINE | PSW_PROBLEM)
 
 /* The time-of-day clock advances 4096 units per microsecond. */
 #define TOD_SECOND		4096000000ULL
@@ -43,7 +50,5 @@ static inline void __attribute__((noreturn)) stop(u64 code)
 	asm volatile("lpswe %0" : : "Q" (psw) : "cc", "memory");
 	__builtin_unreachable();
 }
-
-u64 storage_size(void);
 
 #endif

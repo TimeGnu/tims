@@ -5,6 +5,10 @@ NUMCPU    1
 CNSLPORT  3270
 CODEPAGE  819/1047
 
+# Missing pages and program errors are everyday events that TIMS handles
+# and reports itself, so keep Hercules from logging each one.
+OSTAILOR  QUIET
+
 # Operator console, shown in the Hercules window
 0009      3215-C
 

@@ -46,7 +46,7 @@ restart
 pause 1"
 expect "boots and names its devices" "Loaded from device 0200, console 0009"
 expect "finds 256 MB"                "main storage 256 MB"
-expect "clock ticks at the right rate" "/Clock: 1[01] ticks in 1\.[01]"
+expect "clock ticks at the right rate" "/Clock: 10[0-9] ticks in 1\.0"
 expect "knows the date"              "/$(date -u +%Y-%m-%d) ..:..:.. UTC, up"
 up=$(sed -n 's/.*UTC, up \([0-9]*\) seconds.*/\1/p' "$log" | tr '\n' ' ')
 set -- $up
@@ -88,18 +88,10 @@ END
 boot nozarch "$work/nozarch.fba" "$ipl" 's/^ARCHLVL.*/ARCHLVL ESA\/390/'
 expect "no z/Architecture: wait code E01" "disabled wait state .*80000E01"
 
-# A supervisor that takes several disk reads must load completely.
-"$PYTHON" - build/supervisor.bin "$work/big.bin" << 'END'
-import sys
-data = open(sys.argv[1], "rb").read()
-open(sys.argv[2], "wb").write(data.ljust(200000 - 8, b"\0")
-                              + bytes.fromhex("54494d53c0dec0de"))
-END
-"$PYTHON" tools/mkdisk.py "$work/big.bin" "$work/big.fba" > /dev/null
-boot big "$work/big.fba" "$ipl
-r 40d38.8"
-expect "large supervisor boots"      "TIMS is ready"
-expect "large supervisor fully loaded" "5449[ ]*4D53 *C0DE[ ]*C0DE"
+# This supervisor carries 200 KB of filler and a marker after it, so it
+# takes several disk reads to load.
+boot large build/large/tims.fba "$ipl"
+expect "large supervisor fully loaded" "Large supervisor is complete"
 
 address=$(${NM:-s390x-linux-gnu-nm} build/fault/supervisor.elf |
 	sed -n 's/ T test_fault$//p' | tr a-f A-F)
@@ -110,6 +102,19 @@ expect "then stops: wait code E05"   "${wait}E05"
 
 boot badstack build/badstack/tims.fba "$ipl"
 expect "survives a damaged stack pointer" "TIMS cannot continue. Wait code E05"
+
+boot sessions build/sessions/tims.fba "ipl 0200
+pause 12"
+expect "protection and tasks: SELFTEST" "SELFTEST ended with 0 failures"
+expect "returns all storage"         "Frames lost: 0"
+# Neither program ever waits, so they overlap only if they are preempted.
+order=$(sed -n 's/.*\/\([A-Z]*\) counts.*/\1/p' "$log" | uniq | wc -l)
+if [ "$order" -gt 2 ]; then
+	echo "ok    two sessions take turns on the CPU"
+else
+	echo "FAIL  two sessions take turns on the CPU"
+	failed=1
+fi
 
 [ $failed -eq 0 ] && echo "All tests passed."
 exit $failed
