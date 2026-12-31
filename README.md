@@ -123,10 +123,18 @@ Then, in TIMS:
     NET PING 9.9.9.9
     NET LOOKUP www.gnu.org
     CONNECT host port           talk to a server in lines of text
+    FETCH http://host/file NAME copy a file into your dataset NAME; add
+                                TEXT if it consists of lines
+    IRC host nickname           chat; needs a 3270
 
 If the addresses 192.168.200.x are in use on your network, choose others
 in steps 2 and 3 and, with `EDIT SYSTEM.NETWORK`, in TIMS. It also names
 the name servers.
+
+In IRC, `/join #channel` enters a channel, and what you type then goes to
+everyone in it. PF1 shows the other commands and PF3 leaves. Each channel
+and each person who writes to you alone has a window; PF10 and PF11 go
+through them. The usual port is 6667; for another, write `IRC host:port`.
 
 Nothing is encrypted yet. Do not send passwords over these connections.
 
@@ -138,7 +146,8 @@ This boots TIMS under several configurations, including ones that must
 fail, works at its console and at 3270 terminals, and kills it in the
 middle of disk writes. It takes a few minutes, and needs `s3270`, the
 scriptable terminal from the x3270 family. The network tests also need
-root, `iproute2` and `dnsmasq`, and are skipped without.
+root, `iproute2`, `dnsmasq`, `nginx`, `ngircd` and `inspircd`, and are
+skipped without. They do not use the internet.
 
 ## Wait codes
 

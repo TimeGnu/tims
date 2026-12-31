@@ -88,6 +88,8 @@ class Machine:
             time.sleep(0.05)
 
     def stop(self):
+        if self.process.poll() is not None:
+            return
         try:
             self.command("quit")
             self.process.wait(10)

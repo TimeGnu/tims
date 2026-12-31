@@ -18,6 +18,15 @@ static const u8 ascii_to_ebcdic[95] = {
 	/* x y z { | } ~   */ 0xa7, 0xa8, 0xa9, 0xc0, 0x4f, 0xd0, 0xa1,
 };
 
+/* The rest of Latin-1, from 0xa0 */
+static const u8 latin_to_ebcdic[97] =
+	"\x41\xaa\x4a\xb1\x9f\xb2\x6a\xb5\xbb\xb4\x9a\x8a\xb0\xca\xaf\xbc"
+	"\x90\x8f\xea\xfa\xbe\xa0\xb6\xb3\x9d\xda\x9b\x8b\xb7\xb8\xb9\xab"
+	"\x64\x65\x62\x66\x63\x67\x9e\x68\x74\x71\x72\x73\x78\x75\x76\x77"
+	"\xac\x69\xed\xee\xeb\xef\xec\xbf\x80\xfd\xfe\xfb\xfc\xba\xae\x59"
+	"\x44\x45\x42\x46\x43\x47\x9c\x48\x54\x51\x52\x53\x58\x55\x56\x57"
+	"\x8c\x49\xcd\xce\xcb\xcf\xcc\xe1\x70\xdd\xde\xdb\xdc\x8d\x8e\xdf";
+
 #define EBCDIC_SUBSTITUTE 0x6f
 
 size_t utf8_to_ebcdic(u8 *to, const char *from, size_t length)
@@ -32,6 +41,12 @@ size_t utf8_to_ebcdic(u8 *to, const char *from, size_t length)
 			continue;	/* rest of a multi-byte character */
 		if (c >= ' ' && c <= '~')
 			to[used++] = ascii_to_ebcdic[c - ' '];
+		else if ((c == 0xc2 || c == 0xc3) && i + 1 < length &&
+			 ((u8)from[i + 1] & 0xc0) == 0x80 &&
+			 (c == 0xc3 || (u8)from[i + 1] >= 0xa0))
+			to[used++] = latin_to_ebcdic[((c & 3) << 6 |
+						      ((u8)from[i + 1] & 0x3f))
+						     - 0xa0];
 		else
 			to[used++] = EBCDIC_SUBSTITUTE;
 	}

@@ -75,6 +75,8 @@ def main():
     with open(os.path.join(www, "big.bin"), "wb") as f:
         f.write(big)
     shutil.copy("COPYING", os.path.join(www, "gpl.txt"))
+    with open(os.path.join(www, "words"), "w", encoding="utf-8") as f:
+        f.write("Grüße aus dem Café, señor\n")
     with open(os.path.join(www, "empty"), "wb"):
         pass
     config = os.path.join(folder, "nginx.conf")
@@ -120,6 +122,9 @@ http {{
               "10000000 bytes written to ALICE.BIG" in s, s)
         s = fetch(f"{site}/empty nothing")
         check("an empty file", "0 bytes written" in s, s)
+        fetch(f"{site}/words words text")
+        s = a.run("type words")
+        check("letters with accents", "Grüße aus dem Café, señor" in s, s)
         s = fetch(f"{site}/old moved text")
         check("a file that has moved", "Moved to" in s and
               "written to ALICE.MOVED" in s, s)

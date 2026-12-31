@@ -49,4 +49,11 @@ MAIL
 MAIL shows your mailbox, and MAIL and a user's name writes a message.
 MAIL SEND BOB Subject sends the dataset that INPUT is assigned to.
 
+NETWORK
+
+IRC host nickname opens a chat; PF1 there shows its commands.
+FETCH http://host/file NAME copies a file from a web server into your
+dataset NAME; add TEXT if it consists of lines. NET shows the state of
+the network, and CONNECT host port talks to any server in lines.
+
 While a program runs, type CANCEL on its own to stop it.

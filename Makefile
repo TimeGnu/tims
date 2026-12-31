@@ -38,7 +38,7 @@ LIBRARY  := $(addprefix $(P)/lib/,start.o string.o format.o dataset.o text.o \
 	net.o)
 PROGRAMS := $(addprefix $(P)/,count victim selftest disktest \
 	command sort spool spool-crash edit \
-	mail mailer network net connect fetch nettest)
+	mail mailer network net connect fetch irc nettest)
 
 .PHONY: all run check clean
 .SECONDARY:
@@ -76,6 +76,7 @@ SYSTEM := "SYSTEM.PROGRAMS(COMMAND)=$(P)/command" \
 	"SYSTEM.PROGRAMS(NET)=$(P)/net" \
 	"SYSTEM.PROGRAMS(CONNECT)=$(P)/connect" \
 	"SYSTEM.PROGRAMS(FETCH)=$(P)/fetch" \
+	"SYSTEM.PROGRAMS(IRC)=$(P)/irc" \
 	--default SYSTEM.NETWORK=system/network.txt \
 	--text SYSTEM.HELP=system/help.txt "SYSTEM.EXEC(DEMO)=system/demo.exec"
 
@@ -164,6 +165,7 @@ check: test-disk
 	HERCULES="$(HERCULES)" $(PYTHON) tests/mail.py
 	HERCULES="$(HERCULES)" $(PYTHON) tests/network.py
 	HERCULES="$(HERCULES)" $(PYTHON) tests/fetch.py
+	HERCULES="$(HERCULES)" $(PYTHON) tests/irc.py
 	HERCULES="$(HERCULES)" NM=$(CROSS)nm sh tests/boot.sh
 
 # Leaves your disk alone.

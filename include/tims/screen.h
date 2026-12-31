@@ -29,11 +29,13 @@ enum key {
 #define KEY_PF(n)	(KEY_PF1 + (n) - 1)
 
 struct screen {
+	bool update;
 	size_t length;
 	uint8_t data[SCREEN_SIZE];
 };
 
 struct screen_input {
+	bool latin;			/* set it to get Latin-1, not ASCII */
 	enum key key;
 	int row, column;		/* of the cursor */
 	size_t length, at;
@@ -43,12 +45,20 @@ struct screen_input {
 /* Build a screen: begin, add fields and text, and show it. */
 void screen_begin(struct screen *s);
 
+/*
+ * Or change only part of what is shown. Fields that are not rewritten keep
+ * what the user has typed, and the cursor stays. Unlock the keyboard only
+ * in answer to a key.
+ */
+void screen_update(struct screen *s, bool unlock, bool alarm);
+
 /* Start a field whose attribute is at a position; text goes after it. */
 void screen_field(struct screen *s, int row, int column, int attribute);
 
 /*
  * Add text, then blanks and nulls up to width. A user can insert only
- * where there are nulls, but nulls in front of text are not sent.
+ * where there are nulls, but nulls in front of text are not sent. The
+ * text is ASCII or Latin-1, one byte for each position.
  */
 void screen_text(struct screen *s, const char *text, size_t length,
 		 size_t blanks, size_t width);
@@ -57,6 +67,9 @@ long screen_show(struct screen *s);
 
 /* Wait for a key. */
 long screen_read(struct screen_input *in);
+
+/* Take a key if there is one, or -E_WAIT: the ECB is posted when it comes. */
+long screen_poll(struct screen_input *in, ecb_t *ecb);
 
 /*
  * The next changed field: where its text starts, and the text. False
