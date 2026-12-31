@@ -1,34 +1,37 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Copyright (C) 2026 The TIMS contributors */
 #include "cpu.h"
-#include "waitcode.h"
+#include "interrupt.h"
+#include "lowcore.h"
 
 #define MEGABYTE	0x100000ULL
 
 /*
  * Touch an address and report whether storage exists there. A missing
- * address causes a program check, so point the program-check new PSW
- * (at 0x1d0) just past the load while we try it.
+ * address causes a program check, so for the length of one load, point
+ * the program check new PSW just past it.
  */
 static bool storage_exists(u64 address)
 {
+	volatile struct psw *new_psw = &LOWCORE->new_psw[INTERRUPT_PROGRAM];
+	u64 saved_mask = new_psw->mask;
+	u64 saved_address = new_psw->address;
 	u64 present, scratch;
 
+	new_psw->mask = PSW_SUPERVISOR;
 	asm volatile(
-		"	stg	%[run],0x1d0(%%r0)\n"
 		"	larl	%[scratch],1f\n"
-		"	stg	%[scratch],0x1d8(%%r0)\n"
+		"	stg	%[scratch],%[resume]\n"
 		"	lghi	%[present],0\n"
 		"	lg	%[scratch],0(%[address])\n"
 		"	lghi	%[present],1\n"
-		"1:	stg	%[wait],0x1d0(%%r0)\n"
-		"	stg	%[code],0x1d8(%%r0)\n"
-		: [present] "=&d" (present), [scratch] "=&a" (scratch)
-		: [address] "a" (address),
-		  [run] "d" (PSW_SUPERVISOR),
-		  [wait] "d" (PSW_WAIT_DISABLED),
-		  [code] "d" ((u64)WAIT_PROGRAM_CHECK)
+		"1:\n"
+		: [present] "=&d" (present), [scratch] "=&d" (scratch),
+		  [resume] "=T" (new_psw->address)
+		: [address] "a" (address)
 		: "cc", "memory");
+	new_psw->mask = saved_mask;
+	new_psw->address = saved_address;
 	return present;
 }
 

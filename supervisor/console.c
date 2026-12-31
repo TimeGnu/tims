@@ -78,7 +78,8 @@ static void put_number(struct line *line, u64 value, unsigned int base,
 	do {
 		digits[count++] = "0123456789ABCDEF"[value % base];
 		value /= base;
-	} while (value != 0 || count < min_digits);
+	} while (value != 0 ||
+		 (count < min_digits && count < (int)sizeof(digits)));
 	while (count > 0)
 		put(line, digits[--count]);
 }
@@ -90,6 +91,10 @@ void console_line(const char *format, ...)
 	struct ccw write;
 	const char *s;
 	va_list args;
+	int width;
+
+	if (console_subchannel == 0)	/* too early to say anything */
+		return;
 
 	va_start(args, format);
 	for (; *format; format++) {
@@ -97,16 +102,19 @@ void console_line(const char *format, ...)
 			put(&line, *format);
 			continue;
 		}
-		switch (*++format) {
+		width = 0;
+		while (*++format >= '0' && *format <= '9')
+			width = width * 10 + *format - '0';
+		switch (*format) {
 		case 's':
 			for (s = va_arg(args, const char *); *s; s++)
 				put(&line, *s);
 			break;
 		case 'u':
-			put_number(&line, va_arg(args, u64), 10, 1);
+			put_number(&line, va_arg(args, u64), 10, width);
 			break;
 		case 'x':
-			put_number(&line, va_arg(args, u64), 16, 4);
+			put_number(&line, va_arg(args, u64), 16, width);
 			break;
 		default:
 			put(&line, '?');

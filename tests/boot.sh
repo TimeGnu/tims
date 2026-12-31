@@ -34,19 +34,35 @@ expect() {
 }
 
 ipl='ipl 0200
-pause 2'
+pause 3'
 wait='disabled wait state 0002000180000000 0000000000000'
 
-boot normal build/tims.fba "$ipl"
+boot normal build/tims.fba "$ipl
+ext
+pause 2
+ext
+pause 1
+restart
+pause 1"
 expect "boots and names its devices" "Loaded from device 0200, console 0009"
 expect "finds 256 MB"                "main storage 256 MB"
-expect "stops cleanly"               "${wait}000"
+expect "clock ticks at the right rate" "/Clock: 1[01] ticks in 1\.[01]"
+expect "knows the date"              "/$(date -u +%Y-%m-%d) ..:..:.. UTC, up"
+up=$(sed -n 's/.*UTC, up \([0-9]*\) seconds.*/\1/p' "$log" | tr '\n' ' ')
+set -- $up
+if [ $# -eq 3 ] && [ "$2" -gt "$1" ] && [ "$3" -gt "$2" ]; then
+	echo "ok    external key shows the time moving on"
+else
+	echo "FAIL  external key shows the time moving on (uptimes: $up)"
+	failed=1
+fi
+expect "restart key stops cleanly"   "${wait}000"
 
 boot storage build/tims.fba "$ipl" 's/^MAINSIZE.*/MAINSIZE 24/'
 expect "finds 24 MB"                 "main storage 24 MB"
 
 boot moved build/tims.fba 'ipl 0A80
-pause 2' 's/^0200/0A80/; s/^0009/001F/'
+pause 3' 's/^0200/0A80/; s/^0009/001F/'
 expect "does not assume device numbers" "device 0A80, console 001F"
 
 boot noconsole build/tims.fba "$ipl" '/^0009/d'
@@ -57,7 +73,7 @@ $ipl"
 expect "CPU too old: wait code E02"  "${wait}E02"
 
 boot esa build/tims.fba "$ipl" 's/^ARCHLVL.*/ARCHLVL ESA\/390/'
-expect "switches up from ESA/390"    "Hello from the supervisor"
+expect "switches up from ESA/390"    "TIMS is ready"
 
 # Hercules cannot emulate a CPU with no z/Architecture mode, so make the
 # switch fail instead: replace its SIGP order with an invalid one.
@@ -82,8 +98,18 @@ END
 "$PYTHON" tools/mkdisk.py "$work/big.bin" "$work/big.fba" > /dev/null
 boot big "$work/big.fba" "$ipl
 r 40d38.8"
-expect "large supervisor boots"      "Hello from the supervisor"
+expect "large supervisor boots"      "TIMS is ready"
 expect "large supervisor fully loaded" "5449[ ]*4D53 *C0DE[ ]*C0DE"
+
+address=$(${NM:-s390x-linux-gnu-nm} build/fault/supervisor.elf |
+	sed -n 's/ T test_fault$//p' | tr a-f A-F)
+boot fault build/fault/tims.fba "$ipl"
+expect "reports a program check"     "program check 0001 (operation) at $address"
+expect "shows the call chain"        "called from 0000000000010"
+expect "then stops: wait code E05"   "${wait}E05"
+
+boot badstack build/badstack/tims.fba "$ipl"
+expect "survives a damaged stack pointer" "TIMS cannot continue. Wait code E05"
 
 [ $failed -eq 0 ] && echo "All tests passed."
 exit $failed

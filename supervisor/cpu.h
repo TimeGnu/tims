@@ -5,6 +5,9 @@
 
 #include "types.h"
 
+#define PSW_EXTERNAL		0x0100000000000000ULL	/* accept external */
+#define PSW_MACHINE		0x0004000000000000ULL	/* accept machine check */
+#define PSW_WAIT		0x0002000000000000ULL
 #define PSW_WAIT_DISABLED	0x0002000180000000ULL
 #define PSW_SUPERVISOR		0x0000000180000000ULL	/* 64-bit, disabled */
 

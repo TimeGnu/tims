@@ -4,8 +4,8 @@ TIMS, the Time-sharing Interactive Multi-user System, is a new operating
 system for 64-bit z/Architecture. It runs in the Hercules emulator and is
 meant to feel like a classic mainframe.
 
-**Status:** milestone 1 of 14. TIMS boots from disk, finds the operator
-console, prints a message and stops. It does nothing else yet.
+**Status:** milestone 2 of 14. TIMS boots from disk, keeps time, handles
+interrupts, and reports its own failures. It cannot run programs yet.
 
 ## Building
 
@@ -23,7 +23,15 @@ You need SDL Hercules Hyperion 4.x (tested with 4.9.1).
 
     make run
 
-At the Hercules prompt, type `ipl 0200`. Type `quit` to leave. If
+At the Hercules prompt, type `ipl 0200`. Once TIMS is ready, two more
+Hercules commands act as keys on the operator's panel:
+
+| Command   | Effect                                        |
+| --------- | --------------------------------------------- |
+| `ext`     | TIMS shows the date, time and how long it has been up |
+| `restart` | TIMS stops in an orderly way                  |
+
+Type `quit` to leave Hercules. If
 Hercules is not on your path, use `make run HERCULES=/path/to/hercules`.
 
 Hercules reports one addressing exception during startup. This is
@@ -49,6 +57,13 @@ When TIMS stops, the last digits of the disabled wait PSW say why.
 | E03  | No 3215 or 1052 console was found           |
 | E04  | The console was found but cannot be written |
 | E05  | Unexpected program check                    |
+| E06  | The hardware reported a fault               |
+| E07  | An interrupt that nothing asked for         |
+
+For E05 to E07, the console also shows the PSW, registers and call
+chain. To turn an address into a source line, use:
+
+    s390x-linux-gnu-addr2line -f -e build/supervisor.elf ADDRESS
 
 ## Source layout
 

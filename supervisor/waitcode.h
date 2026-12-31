@@ -14,5 +14,7 @@
 #define WAIT_NO_CONSOLE		0xe03	/* no 3215 or 1052 console found */
 #define WAIT_CONSOLE_ERROR	0xe04	/* console found but not writable */
 #define WAIT_PROGRAM_CHECK	0xe05	/* unexpected program check */
+#define WAIT_MACHINE_CHECK	0xe06	/* the hardware reported a fault */
+#define WAIT_UNEXPECTED		0xe07	/* interrupt nobody asked for */
 
 #endif

@@ -7,7 +7,11 @@ ENTRY(_start)
 SECTIONS
 {
 	. = 0x10000;
-	.text : { *(.head) *(.text .text.*) }
+	.text : {
+		__text_start = .;
+		*(.head) *(.text .text.*)
+		__text_end = .;
+	}
 	.rodata : { *(.rodata .rodata.*) }
 	.data : { *(.data .data.*) *(.got .got.*) }
 	. = ALIGN(8);

@@ -12,8 +12,9 @@ void console_init(void);
 u16 console_device(void);
 
 /*
- * Write one line of UTF-8 to the operator. Understands %s (string),
- * %u (u64, decimal) and %x (u64, at least 4 hex digits) only.
+ * Write one line of UTF-8 to the operator. Understands only %s, %u and
+ * %x, where numbers are always u64 and may have a zero-padded width, as
+ * in %04x.
  */
 void console_line(const char *format, ...);
 
