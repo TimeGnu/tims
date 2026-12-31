@@ -13,6 +13,8 @@
 
 typedef volatile uint32_t ecb_t;
 
+#define PARAMETER_SIZE	256	/* of a program's parameter, with its zero */
+
 /* Every program provides this. The result is its return code. */
 int program(const char *parameter);
 
@@ -224,6 +226,13 @@ long read_password(char *buffer, size_t size);
 
 /* Write a clock value as 2026-12-31 17:05:09; needs 20 bytes. */
 void format_time(char *to, unsigned long clock);
+
+/*
+ * Send a request to a service and wait for the reply. Returns its length
+ * or an error.
+ */
+long call_service(const char *service, const void *data, size_t length,
+		  void *reply, size_t reply_size);
 
 /* What an error number means */
 const char *error_text(long error);

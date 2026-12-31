@@ -33,7 +33,16 @@ enum find { FIND_EXACT, FIND_SHORT };
 bool find_builtin(const char *name, enum find how, int *number);
 int run_builtin(int number, int count, char **word);
 
+/* batch.c */
+int run_batch(const char *parameter);
+int command_submit(int count, char **word);
+int command_jobs(int count, char **word);
+int command_cancel(int count, char **word);
+int command_print(int count, char **word);
+
 /* exec.c */
+int run_program(const char *dataset, const char *name,
+		const char *parameter);
 int run_line(const char *line);		/* as typed at the terminal */
 int split_words(char *line, char **word, int max);
 

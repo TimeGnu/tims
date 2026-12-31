@@ -76,6 +76,27 @@ void format_time(char *to, unsigned long clock)
 	       days + 1, seconds / 3600 % 24, seconds / 60 % 60, seconds % 60);
 }
 
+long call_service(const char *service, const void *data, size_t length,
+		  void *reply, size_t reply_size)
+{
+	ecb_t ecb;
+	struct call_request request = {
+		.data = data, .length = length,
+		.reply = reply, .reply_size = reply_size, .ecb = &ecb,
+	};
+	uint32_t code;
+	long result;
+
+	if (strlen(service) >= sizeof(request.service))
+		return -E_NAME;
+	memcpy(request.service, service, strlen(service) + 1);
+	result = SVC(SVC_CALL, &request, 0, 0);
+	if (result < 0)
+		return result;
+	code = wait_for(&ecb);
+	return code & CALL_FAILED ? -(long)(code & ~CALL_FAILED) : (long)code;
+}
+
 const char *error_text(long error)
 {
 	switch (-error) {
@@ -91,6 +112,7 @@ const char *error_text(long error)
 	case E_SPACE: return "the disk is full";
 	case E_IO: return "disk error";
 	case E_ACCESS: return "you are not allowed to do that";
+	case E_SERVICE: return "that service is not running";
 	default: return "unknown error";
 	}
 }

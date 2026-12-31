@@ -6,6 +6,7 @@
 #include "display.h"
 #include "interrupt.h"
 #include "io.h"
+#include "printer.h"
 #include "storage.h"
 #include "terminal.h"
 #include "task.h"
@@ -110,7 +111,34 @@ static void test_sessions(void)
 #define FAILURES_MAX	3
 #define FAILURE_PERIOD	(5 * 60 * TOD_SECOND)
 
+/* The tests that run without users need no services either. */
+#if defined(TEST_SESSIONS) || defined(TEST_DISK)
+#define NORMAL_SYSTEM	false
+#else
+#define NORMAL_SYSTEM	true
+#endif
+
 static bool shutting_down;
+
+/* When something last failed; see failed_too_often(). */
+struct failures {
+	u64 at[FAILURES_MAX];
+	int last;
+};
+
+/* Services, in the order they start */
+static struct {
+	const char *name, *program;
+	struct session *session;
+	struct failures failures;
+	bool given_up;
+} services[] = {
+	{ .name = "SPOOL", .program = "SPOOL" },
+};
+
+#define SERVICES ((int)(sizeof(services) / sizeof(services[0])))
+
+static struct failures terminal_failures[TERMINALS_MAX];
 
 void supervisor_shut_down(void)
 {
@@ -118,11 +146,41 @@ void supervisor_shut_down(void)
 	task_wake(&supervisor_task);
 }
 
-/* Has something happened to a terminal that is not dealt with yet? */
+bool supervisor_restart(const char *service)
+{
+	for (int i = 0; i < SERVICES; i++) {
+		if (memcmp(services[i].name, service, strlen(service) + 1))
+			continue;
+		if (services[i].session && services[i].session->root)
+			task_kill(services[i].session->root,
+				  ECB_ABENDED | 0x222U << 12);
+		services[i].given_up = false;
+		task_wake(&supervisor_task);
+		return true;
+	}
+	return false;
+}
+
+/* Record a failure. Is it one too many within a short time? */
+static bool failed_too_often(struct failures *f)
+{
+	u64 now = tod_clock(), oldest;
+
+	f->last = (f->last + 1) % FAILURES_MAX;
+	oldest = f->at[f->last];
+	f->at[f->last] = now;
+	return oldest && now - oldest < FAILURE_PERIOD;
+}
+
+/* Has something happened to a session that is not dealt with yet? */
 static bool sessions_need_attention(void)
 {
 	struct terminal *t;
 
+	for (int i = 0; NORMAL_SYSTEM && i < SERVICES; i++)
+		if (services[i].session ? services[i].session->ended
+					: !services[i].given_up)
+			return true;
 	for (t = terminals; t < terminals + terminal_count; t++)
 		if (t->ended ||
 		    (t->connected && !t->session && !t->given_up))
@@ -130,18 +188,48 @@ static bool sessions_need_attention(void)
 	return false;
 }
 
+/* Start services, and start them again when they fail. */
+static void run_services(void)
+{
+	for (int i = 0; i < SERVICES; i++) {
+		struct session *s = services[i].session;
+		u32 code;
+
+		if (s && s->ended) {
+			code = session_finish(s);
+			console_line("Service %s ended, code %x",
+				     services[i].name, (u64)code);
+			services[i].session = NULL;
+			/* 222: someone meant it to */
+			if (SYSTEM_CODE(code) != 0x222 &&
+			    failed_too_often(&services[i].failures)) {
+				services[i].given_up = true;
+				console_line("It will not be started again");
+			}
+		}
+		if (services[i].session || services[i].given_up)
+			continue;
+		s = session_start(services[i].name, SESSION_SERVICE,
+				  services[i].program, "", KEY_SERVICE, NULL);
+		if (!s) {
+			console_line("Service %s cannot be started",
+				     services[i].name);
+			services[i].given_up = true;
+			continue;
+		}
+		memcpy(s->user, "SYSTEM", 7);
+		services[i].session = s;
+	}
+}
+
 static void session_failed(struct terminal *t, u32 code)
 {
 	console_line("The session on %04x failed, code %x", (u64)t->device,
 		     (u64)code);
-	/* Is this the last of too many failures in a short time? */
-	t->failure = (t->failure + 1) % FAILURES_MAX;
-	if (t->failed_at[t->failure] &&
-	    tod_clock() - t->failed_at[t->failure] < FAILURE_PERIOD) {
+	if (failed_too_often(&terminal_failures[t - terminals])) {
 		t->given_up = true;
 		console_line("It will not be started again");
 	}
-	t->failed_at[t->failure] = tod_clock();
 }
 
 static void start_session(struct terminal *t)
@@ -178,10 +266,10 @@ static void run_sessions(void)
 	struct terminal *t;
 	u32 code;
 
-#if defined(TEST_SESSIONS) || defined(TEST_DISK)
-	console_terminal.given_up = true;	/* the tests have no users */
-#endif
+	console_terminal.given_up = !NORMAL_SYSTEM;
 	while (!shutting_down) {
+		if (NORMAL_SYSTEM)
+			run_services();
 		if (interrupt_key_pressed())
 			show_time();
 		for (t = terminals; t < terminals + terminal_count; t++) {
@@ -203,19 +291,11 @@ static void run_sessions(void)
 		if (!sessions_need_attention() && !shutting_down)
 			task_block();
 	}
-	for (t = terminals; t < terminals + terminal_count; t++) {
+	for (t = terminals; t < terminals + terminal_count; t++)
 		if (t->display && t->session)
 			display_append(t, "TIMS is shutting down", 21);
-		if (t->session && t->session->root)
-			task_kill(t->session->root,
-				  ECB_ABENDED | 0x222U << 12);
-	}
-	for (t = terminals; t < terminals + terminal_count; t++) {
-		while (t->session)
-			task_block();
-		if (t->ended)
-			session_finish(t->ended);
-	}
+	session_end_all(false);
+	session_end_all(true);
 }
 
 void supervisor_main(u32 ipl_subchannel)
@@ -233,6 +313,7 @@ void supervisor_main(u32 ipl_subchannel)
 	test_large();
 	test_sessions();
 	console_accept_input();
+	printer_init();		/* before terminals begin I/O of their own */
 	terminal_init();
 	run_sessions();
 

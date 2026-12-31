@@ -23,6 +23,14 @@ int dataset_next(const char *after, struct dataset_info *info);
 int dataset_delete(const char *name);
 int dataset_rename(const char *from, const char *to);
 
+/*
+ * Write a line that is in the supervisor's storage to the dataset that
+ * the session's output goes to, whichever of its tasks opened it.
+ */
+int dataset_put_output(struct session *session, const char *text, u64 length);
+void dataset_close_output(struct session *session);
+bool dataset_is_open_output(int number);
+
 /* Close what a task left open, keeping output only after a normal end. */
 void dataset_task_ended(struct task *task, bool normal);
 

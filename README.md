@@ -4,8 +4,9 @@ TIMS, the Time-sharing Interactive Multi-user System, is a new operating
 system for 64-bit z/Architecture. It runs in the Hercules emulator and is
 meant to feel like a classic mainframe.
 
-**Status:** milestone 7 of 14. Several users can log on at 3270
-terminals, keep datasets, run programs and write scripts.
+**Status:** milestone 8 of 14. Several users can log on at 3270
+terminals, edit datasets on a full screen, run programs and scripts, and
+submit batch jobs and printing.
 
 ## Building
 
@@ -38,6 +39,8 @@ asks you to choose a user name and password. Then try:
     /type system.help
     /shutdown
 
+The editor does not work here, as it needs a 3270 terminal.
+
 After `/shutdown`, type `quit` to leave Hercules.
 
 ### 3270 terminals
@@ -60,6 +63,11 @@ Up to 8 users can connect, or more if you add devices to
 | PF12        | Bring back the last command, to change it    |
 | PA1         | Stop the running program                     |
 | Clear       | Start with an empty screen                   |
+
+To write something, try `EDIT NOTES`; PF1 explains the editor, and PF3
+saves and leaves. `SUBMIT command` runs any command as a batch job, whose
+output goes to your `SPOOL` library. `PRINT dataset` prints on the 1403,
+which Hercules writes to `disk/printer.txt`.
 
 Closing the connection logs you off. Hercules listens on every network
 interface and nothing is encrypted, so do not leave the port open to

@@ -118,6 +118,9 @@ static bool allowed(const struct catalog_key *key, bool change)
 
 	if (is_user_list(key))
 		return current->user_list;
+	/* Jobs that wait are nobody else's business. */
+	if (memcmp(key->dataset, "SYSTEM.JOBS", 11) == 0)
+		return owned_by(key, session->user);
 	if (owned_by(key, session->user))
 		return true;
 	if (owned_by(key, "SYSTEM"))
@@ -435,6 +438,45 @@ int dataset_close(int number, bool keep)
 	struct open_dataset *d = find_open(number);
 
 	return d ? close(d, keep) : -E_ARGUMENT;
+}
+
+bool dataset_is_open_output(int number)
+{
+	struct open_dataset *d = find_open(number);
+
+	return d && d->mode != OPEN_INPUT &&
+	       d->entry.format == FORMAT_VARIABLE;
+}
+
+int dataset_put_output(struct session *session, const char *text, u64 length)
+{
+	struct open_dataset *d;
+	u16 prefix = (u16)length;
+	int result = -E_IO;
+
+	/* Several tasks may write, and a write may have to wait. */
+	lock_get(&session->output_lock);
+	d = &opened[session->output];
+	if (session->output && d->task && !d->failed) {
+		result = move(d, &prefix, 0, sizeof(prefix), true);
+		if (result == 0 && length)
+			result = move(d, (void *)text, 0, length, true);
+		if (result < 0)
+			d->failed = true;
+		else
+			d->entry.records++;
+	}
+	lock_put(&session->output_lock);
+	return result;
+}
+
+void dataset_close_output(struct session *session)
+{
+	int number = session->output;
+
+	session->output = 0;
+	if (number && opened[number].task)
+		close(&opened[number], true);
 }
 
 void dataset_task_ended(struct task *task, bool normal)

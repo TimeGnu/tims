@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 The TIMS contributors
 
-VERSION  := 0.7
+VERSION  := 0.8
 CROSS    ?= s390x-linux-gnu-
 HERCULES ?= hercules
 PYTHON   ?= python3
@@ -30,12 +30,12 @@ PROGRAM_LDFLAGS := -nostdlib -static-pie -Wl,--build-id=none \
 
 OBJS := $(addprefix $(B)/,head.o entry.o main.o interrupt.o failure.o \
 	clock.o storage.o space.o task.o svc.o loader.o builtin.o io.o \
-	volume.o dataset.o terminal.o display.o \
+	volume.o dataset.o terminal.o display.o service.o printer.o \
 	console.o ebcdic.o)
 LIBRARY  := $(addprefix $(P)/lib/,start.o string.o format.o dataset.o text.o \
-	scrypt.o)
+	scrypt.o screen.o)
 PROGRAMS := $(addprefix $(P)/,count victim selftest disktest \
-	command sort)
+	command sort spool edit)
 
 .PHONY: all run check clean
 .SECONDARY:
@@ -62,6 +62,8 @@ $(B)/supervisor.bin: $(B)/supervisor.elf
 
 SYSTEM := "SYSTEM.PROGRAMS(COMMAND)=$(P)/command" \
 	"SYSTEM.PROGRAMS(SORT)=$(P)/sort" \
+	"SYSTEM.PROGRAMS(SPOOL)=$(P)/spool" \
+	"SYSTEM.PROGRAMS(EDIT)=$(P)/edit" \
 	--text SYSTEM.HELP=system/help.txt "SYSTEM.EXEC(DEMO)=system/demo.exec"
 
 # The disk you work with. It keeps your own datasets when it is rebuilt.
@@ -91,7 +93,7 @@ $(P)/%.o: programs/%.c Makefile
 	$(CC) $(PROGRAM_CFLAGS) -c -o $@ $<
 
 $(P)/command: $(addprefix $(P)/parts/,command.o logon.o names.o \
-		commands.o exec.o) $(LIBRARY)
+		commands.o batch.o exec.o) $(LIBRARY)
 	$(CC) $(PROGRAM_LDFLAGS) -o $@ $^ -lgcc
 
 $(P)/parts/%.o: programs/command/%.c Makefile
@@ -115,6 +117,7 @@ check: all test-disk
 	HERCULES="$(HERCULES)" PYTHON="$(PYTHON)" sh tests/disk.sh
 	HERCULES="$(HERCULES)" PYTHON="$(PYTHON)" sh tests/console.sh
 	HERCULES="$(HERCULES)" $(PYTHON) tests/terminals.py
+	HERCULES="$(HERCULES)" $(PYTHON) tests/batch.py
 	HERCULES="$(HERCULES)" NM=$(CROSS)nm sh tests/boot.sh
 
 # Leaves your disk alone.

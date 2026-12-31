@@ -3,10 +3,10 @@ EXEC SCRIPTS
 A script is a dataset of the lines you could type yourself. Keep yours
 in the library called EXEC, and run one by typing its name:
 
-  INPUT EXEC(GREET)
+  EDIT EXEC(GREET)
   PARM NAME
   SAY Hello, &NAME
-  .
+  (and press PF3 to save)
   GREET world
 
 Statements:
@@ -37,4 +37,11 @@ is yours, a period and SOURCE(HELLO). Names that begin with SYSTEM or
 with another user are already complete. LIST shows your datasets, and *
 stands for anything: LIST SOURCE(H*)
 
-While a program runs, type CANCEL to stop it.
+JOBS
+
+SUBMIT and any command runs it as a batch job, while you do something
+else or even log off. What it writes goes to your library SPOOL, in a
+member with the job's name. JOBS lists the jobs that wait or run, and
+CANCEL J00012 ends one.
+
+While a program runs, type CANCEL on its own to stop it.

@@ -92,6 +92,17 @@ static int command_type(int count, char **word)
 	return length == -E_END ? 0 : fail(full, length);
 }
 
+/* EDIT dataset */
+static int command_edit(int count, char **word)
+{
+	char full[FULL_NAME_SIZE];
+
+	(void)count;
+	if (!complete_name(word[1], full))
+		return fail(word[1], -E_NAME);
+	return run_program("EDIT", "EDIT", full);
+}
+
 /* INPUT dataset: type its contents */
 static int command_input(int count, char **word)
 {
@@ -263,6 +274,33 @@ static int command_shutdown(int count, char **word)
 	return 0;
 }
 
+/* WAIT seconds */
+static int command_wait(int count, char **word)
+{
+	ecb_t timer;
+	long seconds, result;
+
+	(void)count;
+	if (!parse_number(word[1], &seconds) || seconds < 0 || seconds > 86400)
+		return fail(word[1], -E_ARGUMENT);
+	result = timer_start(&timer, (unsigned long)seconds * 100);
+	if (result < 0)
+		return fail("WAIT", result);
+	wait_for(&timer);
+	return 0;
+}
+
+/* RESTART service */
+static int command_restart(int count, char **word)
+{
+	long result;
+
+	(void)count;
+	make_upper(word[1]);
+	result = SVC(SVC_RESTART, word[1], 0, 0);
+	return result < 0 ? fail(word[1], result) : 0;
+}
+
 static int command_help(int count, char **word);
 
 static const struct {
@@ -275,20 +313,29 @@ static const struct {
 	  "add a user" },
 	{ "ASSIGN", 2, command_assign, "logical [dataset]",
 	  "connect INPUT, OUTPUT ... to a dataset" },
+	{ "CANCEL", 2, command_cancel, "job", "stop a batch job" },
 	{ "COPY", 3, command_copy, "from to", "copy a dataset" },
 	{ "DELETE", 2, command_delete, "dataset", "delete a dataset" },
 	{ "DELUSER", 2, command_deluser, "name", "remove a user" },
+	{ "EDIT", 2, command_edit, "dataset",
+	  "edit a dataset on a full screen" },
 	{ "HELP", 1, command_help, "[command]", "explain the commands" },
 	{ "INPUT", 2, command_input, "dataset", "type in a dataset" },
+	{ "JOBS", 1, command_jobs, "", "list batch jobs and printing" },
 	{ "LIST", 1, command_list, "[pattern]", "list datasets" },
 	{ "LOGOFF", 1, command_logoff, "", "end your session" },
 	{ "PASSWORD", 1, command_password, "", "change your password" },
+	{ "PRINT", 2, command_print, "dataset", "print a dataset" },
 	{ "RENAME", 3, command_rename, "old new", "rename a dataset" },
+	{ "RESTART", 2, command_restart, "service", "restart a service" },
 	{ "SHUTDOWN", 1, command_shutdown, "", "stop the system" },
 	{ "STATUS", 1, command_status, "", "show who and what is running" },
+	{ "SUBMIT", 2, command_submit, "command ...",
+	  "run a command as a batch job" },
 	{ "TIME", 1, command_time, "", "show the date and time" },
 	{ "TYPE", 2, command_type, "dataset", "show a dataset" },
 	{ "USERS", 1, command_users, "", "list the users" },
+	{ "WAIT", 2, command_wait, "seconds", "do nothing for a while" },
 };
 
 #define BUILTINS ((int)(sizeof(builtins) / sizeof(builtins[0])))

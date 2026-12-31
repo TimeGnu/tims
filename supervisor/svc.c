@@ -7,6 +7,8 @@
 #include "console.h"
 #include "dataset.h"
 #include "display.h"
+#include "printer.h"
+#include "service.h"
 #include "storage.h"
 #include "terminal.h"
 #include "task.h"
@@ -63,15 +65,21 @@ static s64 svc_wait(u64 list, u64 count)
 
 static s64 svc_tput(u64 text, u64 length)
 {
-	char line[TPUT_MAX];
+	struct session *session = current->session;
+	char line[TPUT_MAX + 1];
 
 	if (length > TPUT_MAX)
 		return -E_ARGUMENT;
 	if (!space_read(&current->session->space, line, text, length,
 			current->key))
 		return -E_ADDRESS;
-	if (current->session->terminal)
-		terminal_put(current->session->terminal, line, length);
+	line[length] = '\0';
+	if (session->terminal)
+		terminal_put(session->terminal, line, length);
+	else if (session->output)
+		return dataset_put_output(session, line, length);
+	else if (session->kind == SESSION_SERVICE)
+		console_line("%s: %s", session->name, line);
 	return 0;
 }
 
@@ -204,6 +212,57 @@ static s64 svc_status(u64 n, u64 buffer)
 			   sizeof(info), current->key) ? 0 : -E_ADDRESS;
 }
 
+/* Services and what only they may do; the caller has been checked. */
+static s64 svc_service(int number, u64 a, u64 b, u64 c)
+{
+	struct space *space = &current->session->space;
+	char name[NAME_MAX + 1], text[PARAMETER_MAX];
+	struct job_request job;
+
+	if (current->key >= KEY_PROGRAM)
+		return -E_ACCESS;
+	switch (number) {
+	case SVC_SERVICE:
+		if (!space_read_string(space, name, a, sizeof(name),
+				       current->key))
+			return -E_ADDRESS;
+		return service_register(name);
+	case SVC_RECEIVE:
+		return service_receive(a);
+	case SVC_REPLY:
+		return service_reply((int)a, b, (s64)c);
+	case SVC_JOBSTART:
+		if (!space_read(space, &job, a, sizeof(job), current->key) ||
+		    !space_read_string(space, text, (u64)job.parameter,
+				       sizeof(text), current->key))
+			return -E_ADDRESS;
+		job.name[NAME_MAX] = job.user[NAME_MAX] = '\0';
+		if (!job.ecb || (u64)job.ecb % 4 != 0)
+			return -E_ADDRESS;
+		return job_start(&job, text);
+	case SVC_JOBKILL:
+		return job_kill((int)a) ? 0 : -E_NOT_FOUND;
+	case SVC_NOTIFY:
+		if (!space_read_string(space, name, a, sizeof(name),
+				       current->key) ||
+		    !space_read_string(space, text, b, 121, current->key))
+			return -E_ADDRESS;
+		return session_notify_user(name, text) ? 0 : -E_NOT_FOUND;
+	case SVC_PRINT:
+		if (b > PRINTER_COLUMNS)
+			return -E_ARGUMENT;
+		if (!space_read(space, text, a, b, current->key))
+			return -E_ADDRESS;
+		return printer_line(text, b, c != 0);
+	case SVC_OUTPUT:
+		if (a && !dataset_is_open_output((int)a))
+			return -E_ARGUMENT;
+		current->session->output = (int)a;
+		return 0;
+	}
+	return -E_ARGUMENT;
+}
+
 static s64 svc_getmain(u64 size)
 {
 	u64 start = space_reserve(&current->session->space, size, current->key,
@@ -319,6 +378,31 @@ void svc_dispatch(struct interrupt_frame *frame, u16 number)
 	case SVC_SCREENEND:
 		result = 0;
 		terminal_task_ended(session->terminal, current->id);
+		break;
+	case SVC_RESTART: {
+		char name[NAME_MAX + 1];
+
+		if (!(session->privileges & PRIVILEGE_OPERATOR))
+			result = -E_ACCESS;
+		else if (!space_read_string(&session->space, name, a,
+					    sizeof(name), current->key))
+			result = -E_ADDRESS;
+		else
+			result = supervisor_restart(name) ? 0 : -E_NOT_FOUND;
+		break;
+	}
+	case SVC_CALL:
+		result = service_call(a);
+		break;
+	case SVC_SERVICE:
+	case SVC_RECEIVE:
+	case SVC_REPLY:
+	case SVC_JOBSTART:
+	case SVC_JOBKILL:
+	case SVC_NOTIFY:
+	case SVC_PRINT:
+	case SVC_OUTPUT:
+		result = svc_service(number, a, b, c);
 		break;
 	case SVC_USERLIST:
 		result = current->key < KEY_PROGRAM ? 0 : -E_ACCESS;

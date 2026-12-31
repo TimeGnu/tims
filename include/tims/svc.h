@@ -37,6 +37,16 @@
 #define SVC_SCREENPUT	29	/* (3270 data, length, erase) */
 #define SVC_SCREENGET	30	/* (buffer, size, ecb) -> length */
 #define SVC_SCREENEND	31	/* (); back to line by line */
+#define SVC_CALL	32	/* (struct call_request); posts its ECB */
+#define SVC_SERVICE	33	/* (name); trusted only, like the next six */
+#define SVC_RECEIVE	34	/* (struct received) -> message */
+#define SVC_REPLY	35	/* (message, data, length or error) */
+#define SVC_JOBSTART	36	/* (struct job_request) -> job session */
+#define SVC_JOBKILL	37	/* (job session) */
+#define SVC_NOTIFY	38	/* (user, text) */
+#define SVC_PRINT	39	/* (text, length, new page) */
+#define SVC_OUTPUT	40	/* (dataset number): where TPUT goes */
+#define SVC_RESTART	41	/* (service name); operators only */
 #define SVC_USERLIST	27	/* (on); trusted only: reach SYSTEM.USERS */
 
 #ifndef __ASSEMBLER__
@@ -52,6 +62,40 @@ struct session_info {
 
 #define TMODE_HIDDEN	1	/* do not show what is typed */
 #define TMODE_COMMAND	2	/* function keys give commands */
+
+/*
+ * Messages. A program calls a service by name and waits for the ECB. Its
+ * code is then the length of the reply or, with CALL_FAILED, an error.
+ */
+#define MESSAGE_MAX	4000
+#define CALL_FAILED	0x10000000U
+
+#ifndef __ASSEMBLER__
+struct call_request {
+	char service[9];
+	const void *data;
+	unsigned long length;
+	void *reply;
+	unsigned long reply_size;
+	volatile unsigned int *ecb;
+};
+
+struct received {
+	void *buffer;			/* filled in by the service */
+	unsigned long size;
+	volatile unsigned int *ecb;
+	unsigned long length;		/* and these by the supervisor */
+	unsigned int privileges;
+	char user[9];
+};
+
+struct job_request {
+	char name[9], user[9];
+	unsigned int privileges;
+	const char *parameter;		/* for COMMAND */
+	volatile unsigned int *ecb;	/* posted when the job ends */
+};
+#endif
 
 /* Privileges */
 #define PRIVILEGE_OPERATOR	1	/* manage the running system */
@@ -73,6 +117,7 @@ struct session_info {
 #define E_IO		11	/* the device reported an error */
 #define E_ACCESS	12	/* not allowed */
 #define E_WAIT		13	/* nothing yet; the ECB will be posted */
+#define E_SERVICE	14	/* the service is not running */
 
 /*
  * An event control block is a 32-bit word: a posted bit and a completion

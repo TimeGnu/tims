@@ -13,6 +13,11 @@
 #define PARAMETER_MAX	256
 #define ASSIGNED_MAX	16
 
+/* A lock that waits. Release it before returning to a program. */
+struct lock {
+	struct task *owner;
+};
+
 enum session_kind { SESSION_SERVICE, SESSION_INTERACTIVE, SESSION_BATCH };
 
 struct session {
@@ -24,6 +29,10 @@ struct session {
 	struct space space;
 	struct task *root;
 	struct terminal *terminal;
+	int output;			/* dataset for TPUT, or 0 */
+	struct lock output_lock;
+	struct session *notify;		/* post this ECB there at the end; */
+	u64 notify_ecb;			/* nobody waits for the session */
 	u64 started, cpu;
 	struct {			/* logical names; empty if unused */
 		char name[NAME_MAX + 1];
@@ -85,11 +94,6 @@ struct task *task_find(int id);
 void task_wait_for(const void *thing);
 void task_wake_waiting(const void *thing);
 
-/* A lock that waits. Release it before returning to a program. */
-struct lock {
-	struct task *owner;
-};
-
 void lock_get(struct lock *lock);
 void lock_put(struct lock *lock);
 
@@ -115,6 +119,16 @@ struct session *session_start(const char *name, enum session_kind kind,
 			      const char *program, const char *parameter,
 			      u8 key, struct terminal *terminal);
 
+/* Batch sessions, known by number. Started on behalf of current->session. */
+int job_start(const struct job_request *request, const char *parameter);
+bool job_kill(int number);
+
+/* Tell a user something, if they are logged on. */
+bool session_notify_user(const char *user, const char *text);
+
+/* End every session and wait until they are gone. */
+void session_end_all(bool services);
+
 /* Describe the nth session; false if there is none. */
 bool session_describe(u64 n, struct session_info *info);
 
@@ -132,6 +146,9 @@ void task_first_run(void);
 
 /* End all sessions and stop; main.c */
 void supervisor_shut_down(void);
+
+/* End a service, which starts it again; or start one that was given up. */
+bool supervisor_restart(const char *service);
 
 /* Supervisor calls; svc.c */
 void svc_dispatch(struct interrupt_frame *frame, u16 number);

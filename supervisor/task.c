@@ -10,6 +10,9 @@
 #include "task.h"
 #include "clock.h"
 #include "dataset.h"
+#include "service.h"
+#include "console.h"
+#include "display.h"
 #include "loader.h"
 #include "lowcore.h"
 #include "storage.h"
@@ -251,6 +254,9 @@ void task_end(u32 completion)
 		task_block();
 
 	terminal_task_ended(session->terminal, task->id);
+	service_task_ended(task);
+	if (!task->parent)		/* output so far is worth keeping */
+		dataset_close_output(session);
 	dataset_task_ended(task, !(completion & ECB_ABENDED));
 	space_release_owner(&session->space, task->id);
 	if (task->parent) {
@@ -271,6 +277,15 @@ void task_end(u32 completion)
 		space_destroy(&session->space);
 		session->completion = completion;
 		session->ended = true;
+		for (int i = 0; i < SESSIONS_MAX; i++)
+			if (sessions[i].notify == session)
+				sessions[i].notify = NULL;
+		if (session->notify_ecb) {
+			if (session->notify)
+				ecb_post(session->notify, session->notify_ecb,
+					 completion, 0);
+			session->in_use = false;
+		}
 		task_wake(&supervisor_task);
 	}
 	finished = task;
@@ -509,4 +524,70 @@ bool session_describe(u64 n, struct session_info *info)
 		if (tasks[i].state != TASK_UNUSED && tasks[i].session == s)
 			info->tasks++;
 	return true;
+}
+
+int job_start(const struct job_request *request, const char *parameter)
+{
+	struct session *session;
+
+	session = session_start(request->name, SESSION_BATCH, "COMMAND",
+				parameter, KEY_COMMAND, NULL);
+	if (!session)
+		return -E_LIMIT;
+	/* It cannot have run yet: we have not given up the CPU since. */
+	memcpy(session->user, request->user, sizeof(session->user));
+	session->privileges = request->privileges;
+	session->notify = current->session;
+	session->notify_ecb = (u64)request->ecb;
+	return (int)(session - sessions) + 1;
+}
+
+bool job_kill(int number)
+{
+	struct session *s = &sessions[number - 1];
+
+	if (number < 1 || number > SESSIONS_MAX || !s->in_use || s->ended ||
+	    s->kind != SESSION_BATCH || !s->root)
+		return false;
+	task_kill(s->root, ECB_ABENDED | 0x13eU << 12);
+	return true;
+}
+
+bool session_notify_user(const char *user, const char *text)
+{
+	for (int i = 0; i < SESSIONS_MAX; i++) {
+		struct session *s = &sessions[i];
+
+		if (!s->in_use || s->ended || !s->terminal ||
+		    memcmp(s->user, user, strlen(user) + 1) != 0)
+			continue;
+		if (s->terminal->display)
+			display_append(s->terminal, text, strlen(text));
+		else
+			console_line("%s", text);
+		return true;
+	}
+	return false;
+}
+
+void session_end_all(bool services)
+{
+	bool any;
+
+	do {
+		any = false;
+		for (int i = 0; i < SESSIONS_MAX; i++) {
+			struct session *s = &sessions[i];
+
+			if (!s->in_use || s->ended ||
+			    (s->kind == SESSION_SERVICE) != services)
+				continue;
+			any = true;
+			if (s->root)
+				task_kill(s->root,
+					  ECB_ABENDED | 0x222U << 12);
+		}
+		if (any)
+			task_block();
+	} while (any);
 }

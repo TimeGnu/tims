@@ -27,10 +27,7 @@ struct terminal {
 		char text[TERMINAL_LINE_MAX];
 	} lines[TYPE_AHEAD];
 
-	/* For run_sessions() in main.c */
-	u64 failed_at[3];
-	int failure;
-	bool given_up;
+	bool given_up;			/* its sessions keep failing */
 };
 
 extern struct terminal terminals[TERMINALS_MAX];

@@ -17,7 +17,8 @@ int program(const char *parameter)
 	char line[LINE_MAX], now[20];
 	int code = 0;
 
-	(void)parameter;
+	if (*parameter)
+		return run_batch(parameter);
 	if (!logon())
 		return 0;
 	format_time(now, clock_now());

@@ -346,8 +346,7 @@ static bool find_dataset(const char *owner, const char *library,
 	return dataset_info(full, &info) == 0;
 }
 
-static int run_program(const char *dataset, const char *name,
-		       const char *parameter)
+int run_program(const char *dataset, const char *name, const char *parameter)
 {
 	ecb_t ended;
 	long task = task_attach(dataset, parameter, &ended);

@@ -36,6 +36,8 @@ class Machine:
         with open("conf/tims.cnf", encoding="utf-8") as f:
             text = f.read()
         text = text.replace("disk/tims.fba", self.disk)
+        self.printer = os.path.join(self.directory, "printer.txt")
+        text = text.replace("disk/printer.txt", self.printer)
         text = re.sub(r"(?m)^CNSLPORT.*$", f"CNSLPORT {self.port}", text)
         config = os.path.join(self.directory, "tims.cnf")
         with open(config, "w", encoding="utf-8") as f:
@@ -146,6 +148,16 @@ class Terminal:
                                    self.text())
             time.sleep(0.05)
 
+    def settle(self):
+        """Page on until the terminal is ready for a command."""
+        end = time.time() + 20
+        while not self.screen()[21][1:].startswith("READY"):
+            if self.screen()[21][1:].startswith("MORE"):
+                self.enter()
+            time.sleep(0.1)
+            if time.time() > end:
+                raise TimeoutError("never settled\n" + self.text())
+
     def run(self, command):
         """Give a command and return all the screens it fills."""
         self.wait_state("READY")
@@ -162,6 +174,16 @@ class Terminal:
                 return pages + self.text()
             else:
                 time.sleep(0.05)
+
+    def type_script(self, name, lines):
+        """Make a script with INPUT."""
+        self.wait_state("READY")
+        self.enter(f"input exec({name})")
+        for line in lines + ["."]:
+            self.wait_state("INPUT")
+            self.enter(line)
+            time.sleep(0.1)
+        self.wait_state("READY")
 
     def logon(self, user, password):
         self.wait("Enter LOGON")
