@@ -123,6 +123,9 @@ struct session *session_start(const char *name, enum session_kind kind,
 int job_start(const struct job_request *request, const char *parameter);
 bool job_kill(int number);
 
+/* Take over a job whose service has gone. */
+int job_watch(const char *name, u64 ecb);
+
 /* Tell a user something, if they are logged on. */
 bool session_notify_user(const char *user, const char *text);
 

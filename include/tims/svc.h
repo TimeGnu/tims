@@ -47,6 +47,7 @@
 #define SVC_PRINT	39	/* (text, length, new page) */
 #define SVC_OUTPUT	40	/* (dataset number): where TPUT goes */
 #define SVC_RESTART	41	/* (service name); operators only */
+#define SVC_JOBWATCH	42	/* (name, ecb) -> job session, as JOBSTART */
 #define SVC_USERLIST	27	/* (on); trusted only: reach SYSTEM.USERS */
 
 #ifndef __ASSEMBLER__

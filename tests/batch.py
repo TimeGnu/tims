@@ -219,14 +219,7 @@ def main():
     m = Machine("build/tims.fba")
     try:
         a = Terminal(m)
-        a.wait("Choose a user name")
-        a.wait_state("INPUT")
-        a.enter("alice")
-        for text in ("New password", "same again"):
-            a.wait(text)
-            a.wait_state("PASSWORD")
-            a.enter("correct horse")
-        a.wait_state("READY")
+        a.first_user("alice", "correct horse")
         edit(a)
         batch(m, a)
         m.stop()

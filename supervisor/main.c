@@ -6,6 +6,7 @@
 #include "display.h"
 #include "interrupt.h"
 #include "io.h"
+#include "lowcore.h"
 #include "printer.h"
 #include "storage.h"
 #include "terminal.h"
@@ -61,6 +62,17 @@ static void __attribute__((noinline)) test_failures(void)
 {
 #ifdef TEST_FAULT
 	asm volatile(".globl test_fault\ntest_fault: .short 0");
+#endif
+#ifdef TEST_SVC
+	asm volatile("svc 5");
+#endif
+#ifdef TEST_MACHINE
+	/* There is no way to break the hardware, so pretend that it did. */
+	LOWCORE->machine_code = 0x8000000000000000;
+	LOWCORE->old_psw[INTERRUPT_MACHINE].mask = PSW_SUPERVISOR;
+	LOWCORE->old_psw[INTERRUPT_MACHINE].address = (u64)test_failures;
+	asm volatile("lpswe %0" : :
+		     "Q" (LOWCORE->new_psw[INTERRUPT_MACHINE]) : "memory");
 #endif
 #ifdef TEST_BAD_STACK
 	asm volatile("lghi %r15,-8\n.short 0");
@@ -167,8 +179,8 @@ static bool failed_too_often(struct failures *f)
 	u64 now = tod_clock(), oldest;
 
 	f->last = (f->last + 1) % FAILURES_MAX;
-	oldest = f->at[f->last];
 	f->at[f->last] = now;
+	oldest = f->at[(f->last + 1) % FAILURES_MAX];
 	return oldest && now - oldest < FAILURE_PERIOD;
 }
 

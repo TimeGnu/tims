@@ -58,6 +58,9 @@ int program(const char *parameter)
 	check("access register mode", victim('A', 0), ABEND(0D3));
 	check("unknown supervisor call", victim('V', 0), ABEND(FC8));
 	check("stack overflow", victim('R', 0), ABEND(0C4));
+	check("a program that uses too much storage", victim('H', 0),
+	      ABEND(0C4));
+	check("leaves enough for the next", victim('G', 0), 5);
 	check("supervisor will not read low storage for a program",
 	      victim('T', 0), E_ADDRESS);
 	check("supervisor will not write a protected page for a program",

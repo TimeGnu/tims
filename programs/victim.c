@@ -13,7 +13,7 @@ int program(const char *parameter)
 	const char *p;
 	ecb_t ecb = 0;
 
-	for (p = parameter + 1; *p; p++)
+	for (p = parameter + 1; *p && *parameter != 'Z'; p++)
 		address = address * 16 + (unsigned long)
 			(*p <= '9' ? *p - '0' : *p - 'A' + 10);
 
@@ -48,6 +48,13 @@ int program(const char *parameter)
 		return 7;
 	case 'R':			/* recurse until the stack runs out */
 		return program(parameter) + (int)strlen(parameter);
+	case 'Z':			/* crash a service, and see what we get */
+		return (int)-call_service(parameter + 1, "CRASH", 5, large, 10);
+	case 'H':			/* use up all the storage we may have */
+		for (char *q; (q = getmain(1 << 20)); )
+			for (int i = 0; i < 1 << 20; i += 4096)
+				q[i] = 1;
+		return 3;
 	case 'G':			/* behave, and return a code */
 		return large[299999] == 0 && *pointer == 42 ? 5 : 1;
 	}

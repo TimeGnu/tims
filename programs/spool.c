@@ -411,6 +411,10 @@ static long handle(const struct received *r)
 {
 	const char *rest;
 
+#ifdef TEST_CRASH
+	if (after_word(buffer, "CRASH"))
+		*(volatile char *)0 = 1;
+#endif
 	if ((rest = after_word(buffer, "SUBMIT")))
 		return submit(r, rest);
 	if (after_word(buffer, "JOBS"))
@@ -485,6 +489,15 @@ static void recover(void)
 			job->privileges = (unsigned int)number;
 		format(job->text, sizeof(job->text), "%s", lines[1]);
 		if (strcmp(state, "RUNNING") == 0) {
+			/* Only we were restarted, and it still runs? */
+			format(record, sizeof(record), "J%05d", job->number);
+			job->session = (int)SVC(SVC_JOBWATCH, record,
+						&job->ended, 0);
+			if (job->session > 0) {
+				job->state = RUNNING;
+				count++;
+				continue;
+			}
 			/* Doing half of it again could do harm. */
 			say("Job J%05d of %s was interrupted", job->number,
 			    job->user);

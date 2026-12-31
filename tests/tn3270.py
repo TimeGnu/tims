@@ -185,6 +185,17 @@ class Terminal:
             time.sleep(0.1)
         self.wait_state("READY")
 
+    def first_user(self, name, password):
+        """Answer the questions of a system without users."""
+        self.wait("Choose a user name")
+        self.wait_state("INPUT")
+        self.enter(name)
+        for question in ("New password", "same again"):
+            self.wait(question)
+            self.wait_state("PASSWORD")
+            self.enter(password)
+        self.wait_state("READY")
+
     def logon(self, user, password):
         self.wait("Enter LOGON")
         self.wait_state("INPUT")

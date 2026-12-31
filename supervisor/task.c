@@ -542,6 +542,21 @@ int job_start(const struct job_request *request, const char *parameter)
 	return (int)(session - sessions) + 1;
 }
 
+int job_watch(const char *name, u64 ecb)
+{
+	for (int i = 0; i < SESSIONS_MAX; i++) {
+		struct session *s = &sessions[i];
+
+		if (s->in_use && !s->ended && s->kind == SESSION_BATCH &&
+		    memcmp(s->name, name, strlen(name) + 1) == 0) {
+			s->notify = current->session;
+			s->notify_ecb = ecb;
+			return i + 1;
+		}
+	}
+	return -E_NOT_FOUND;
+}
+
 bool job_kill(int number)
 {
 	struct session *s = &sessions[number - 1];

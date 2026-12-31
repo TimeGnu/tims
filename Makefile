@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 The TIMS contributors
 
-VERSION  := 0.8
+VERSION  := 0.9
 CROSS    ?= s390x-linux-gnu-
 HERCULES ?= hercules
 PYTHON   ?= python3
@@ -35,7 +35,7 @@ OBJS := $(addprefix $(B)/,head.o entry.o main.o interrupt.o failure.o \
 LIBRARY  := $(addprefix $(P)/lib/,start.o string.o format.o dataset.o text.o \
 	scrypt.o screen.o)
 PROGRAMS := $(addprefix $(P)/,count victim selftest disktest \
-	command sort spool edit)
+	command sort spool spool-crash edit)
 
 .PHONY: all run check clean
 .SECONDARY:
@@ -60,9 +60,12 @@ $(B)/supervisor.elf: $(OBJS) supervisor/supervisor.ld
 $(B)/supervisor.bin: $(B)/supervisor.elf
 	$(OBJCOPY) -O binary $< $@
 
+# The tests also use a spool that crashes on request.
+SPOOL ?= spool
+
 SYSTEM := "SYSTEM.PROGRAMS(COMMAND)=$(P)/command" \
 	"SYSTEM.PROGRAMS(SORT)=$(P)/sort" \
-	"SYSTEM.PROGRAMS(SPOOL)=$(P)/spool" \
+	"SYSTEM.PROGRAMS(SPOOL)=$(P)/$(SPOOL)" \
 	"SYSTEM.PROGRAMS(EDIT)=$(P)/edit" \
 	--text SYSTEM.HELP=system/help.txt "SYSTEM.EXEC(DEMO)=system/demo.exec"
 
@@ -88,6 +91,10 @@ $(P)/lib/%.o: lib/%.S Makefile
 	@mkdir -p $(@D)
 	$(CC) $(PROGRAM_CFLAGS) -c -o $@ $<
 
+$(P)/spool-crash.o: programs/spool.c Makefile
+	@mkdir -p $(@D)
+	$(CC) $(PROGRAM_CFLAGS) -DTEST_CRASH -c -o $@ $<
+
 $(P)/%.o: programs/%.c Makefile
 	@mkdir -p $(@D)
 	$(CC) $(PROGRAM_CFLAGS) -c -o $@ $<
@@ -109,6 +116,9 @@ run: all
 
 check: all test-disk
 	$(MAKE) B=build/fault EXTRA_CFLAGS=-DTEST_FAULT test-disk
+	$(MAKE) B=build/svc EXTRA_CFLAGS=-DTEST_SVC test-disk
+	$(MAKE) B=build/machine EXTRA_CFLAGS=-DTEST_MACHINE test-disk
+	$(MAKE) B=build/crash SPOOL=spool-crash test-disk
 	$(MAKE) B=build/badstack EXTRA_CFLAGS=-DTEST_BAD_STACK test-disk
 	$(MAKE) B=build/sessions EXTRA_CFLAGS=-DTEST_SESSIONS test-disk
 	$(MAKE) B=build/large EXTRA_CFLAGS=-DTEST_LARGE test-disk
@@ -118,6 +128,7 @@ check: all test-disk
 	HERCULES="$(HERCULES)" PYTHON="$(PYTHON)" sh tests/console.sh
 	HERCULES="$(HERCULES)" $(PYTHON) tests/terminals.py
 	HERCULES="$(HERCULES)" $(PYTHON) tests/batch.py
+	HERCULES="$(HERCULES)" $(PYTHON) tests/service.py
 	HERCULES="$(HERCULES)" NM=$(CROSS)nm sh tests/boot.sh
 
 # Leaves your disk alone.

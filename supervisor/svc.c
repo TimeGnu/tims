@@ -240,6 +240,11 @@ static s64 svc_service(int number, u64 a, u64 b, u64 c)
 		if (!job.ecb || (u64)job.ecb % 4 != 0)
 			return -E_ADDRESS;
 		return job_start(&job, text);
+	case SVC_JOBWATCH:
+		if (!space_read_string(space, name, a, sizeof(name),
+				       current->key) || !b || b % 4 != 0)
+			return -E_ADDRESS;
+		return job_watch(name, b);
 	case SVC_JOBKILL:
 		return job_kill((int)a) ? 0 : -E_NOT_FOUND;
 	case SVC_NOTIFY:
@@ -398,6 +403,7 @@ void svc_dispatch(struct interrupt_frame *frame, u16 number)
 	case SVC_RECEIVE:
 	case SVC_REPLY:
 	case SVC_JOBSTART:
+	case SVC_JOBWATCH:
 	case SVC_JOBKILL:
 	case SVC_NOTIFY:
 	case SVC_PRINT:

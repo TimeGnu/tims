@@ -100,6 +100,13 @@ expect "reports a program check"     "program check 0001 (operation) at $address
 expect "shows the call chain"        "called from 0000000000010"
 expect "then stops: wait code E05"   "${wait}E05"
 
+boot svc build/svc/tims.fba "$ipl"
+expect "supervisor call from the supervisor: E07" "Wait code E07"
+expect "and it says which"           "unexpected SVC 5"
+
+boot machine build/machine/tims.fba "$ipl"
+expect "machine check: wait code E06" "Wait code E06"
+
 boot badstack build/badstack/tims.fba "$ipl"
 expect "survives a damaged stack pointer" "TIMS cannot continue. Wait code E05"
 
@@ -107,6 +114,12 @@ boot sessions build/sessions/tims.fba "ipl 0200
 pause 12"
 expect "protection and tasks: SELFTEST" "SELFTEST ended with 0 failures"
 expect "returns all storage"         "Frames lost: 0"
+# Here one program can use up everything there is.
+boot small build/sessions/tims.fba "ipl 0200
+pause 14" 's/^MAINSIZE.*/MAINSIZE 16/'
+expect "survives running out of storage" "SELFTEST ended with 0 failures"
+expect "and gets it all back"        "Frames lost: 0"
+log=$work/sessions.log
 # Neither program ever waits, so they overlap only if they are preempted.
 order=$(sed -n 's/.*\/\([A-Z]*\) counts.*/\1/p' "$log" | uniq | wc -l)
 if [ "$order" -gt 2 ]; then
