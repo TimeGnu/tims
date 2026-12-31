@@ -77,6 +77,10 @@ int program(const char *parameter)
 	check("detach a looping subtask", task_detach(task), 0);
 	check("detached subtask was abended", wait_for(&ended), ABEND(13E));
 
+	check("random numbers are strong", SVC(SVC_RANDOM, mine, 32, 0), 0);
+	SVC(SVC_RANDOM, mine + 32, 32, 0);
+	check("and never the same", memcmp(mine, mine + 32, 32) == 0, 0);
+
 	check("give storage back", freemain(mine), 0);
 	check("cannot give it back twice", freemain(mine), -E_ARGUMENT);
 	check("attach a missing program",

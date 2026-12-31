@@ -130,6 +130,12 @@ def main():
         s = a.text()
         check("new mail is announced at logon", "You have" in s and
               "new message" in s, s)
+        b.enter("logoff")
+        b.wait("Enter LOGON")
+        a.key("Clear")
+        s = a.run("list mail.inbox")
+        check("and nothing is delivered twice", s.count("00004") == 1 and
+              "00005" not in s, s)
 
         a.enter("shutdown")
         m.wait_log("TIMS has shut down")

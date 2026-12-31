@@ -25,7 +25,9 @@ def free_port():
 class Machine:
     """A running Hercules with a copy of a TIMS disk."""
 
-    def __init__(self, disk):
+    def __init__(self, disk, network=None):
+        """With network, the addresses of TIMS and of this end."""
+        self.network = network
         self.directory = tempfile.mkdtemp()
         self.disk = os.path.join(self.directory, "disk.fba")
         shutil.copy(disk, self.disk)
@@ -39,6 +41,8 @@ class Machine:
         self.printer = os.path.join(self.directory, "printer.txt")
         text = text.replace("disk/printer.txt", self.printer)
         text = re.sub(r"(?m)^CNSLPORT.*$", f"CNSLPORT {self.port}", text)
+        if self.network:
+            text += "\n0E20.2 CTCI {} {}\n".format(*self.network)
         config = os.path.join(self.directory, "tims.cnf")
         with open(config, "w", encoding="utf-8") as f:
             f.write(text)
@@ -49,8 +53,36 @@ class Machine:
             [HERCULES, "-f", config, "-o", self.logname],
             stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL, text=True)
+        if self.network:
+            self.wait_link()
         self.command("ipl 0200")
         self.wait_log("TIMS is ready")
+
+    def wait_link(self):
+        """Make sure that this end of the link has its address.
+
+        Normally Hercules sees to that, but its helper gives up on hosts
+        without IPv6.
+        """
+        ours, theirs = self.network[1], self.network[0]
+        end = time.time() + 10
+        name = None
+        while not name:
+            time.sleep(0.2)
+            found = re.search(r"interface '?(tun\d+)'?", self.log()) or \
+                re.search(r"\b(tun\d+)\b", self.log())
+            if found:
+                name = found[1]
+            elif time.time() > end:
+                raise TimeoutError("no network interface\n" + self.log())
+        time.sleep(0.3)
+        shown = subprocess.run(["ip", "addr", "show", name],
+                               capture_output=True, text=True, check=True)
+        if ours not in shown.stdout:
+            subprocess.run(["ip", "addr", "add", ours, "peer", theirs,
+                            "dev", name], check=True)
+            subprocess.run(["ip", "link", "set", name, "up"], check=True)
+        self.interface = name
 
     def command(self, text):
         self.process.stdin.write(text + "\n")

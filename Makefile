@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 The TIMS contributors
 
-VERSION  := 0.9
+VERSION  := 0.10
 CROSS    ?= s390x-linux-gnu-
 HERCULES ?= hercules
 PYTHON   ?= python3
@@ -24,19 +24,21 @@ LDFLAGS := -nostdlib -static -no-pie -Wl,--build-id=none \
 	-Wl,--fatal-warnings -Wl,--no-warn-rwx-segments \
 	-Wl,-T,supervisor/supervisor.ld
 
-PROGRAM_CFLAGS  := $(COMMON) -fPIE
+# Hidden symbols need only the one kind of relocation that TIMS knows.
+PROGRAM_CFLAGS  := $(COMMON) -fPIE -fvisibility=hidden
 PROGRAM_LDFLAGS := -nostdlib -static-pie -Wl,--build-id=none \
 	-Wl,--fatal-warnings -Wl,-z,noexecstack -Wl,-z,norelro -s
 
 OBJS := $(addprefix $(B)/,head.o entry.o main.o interrupt.o failure.o \
 	clock.o storage.o space.o task.o svc.o loader.o builtin.o io.o \
-	volume.o dataset.o terminal.o display.o service.o printer.o \
+	volume.o dataset.o terminal.o display.o service.o printer.o link.o random.o \
 	console.o ebcdic.o)
 LIBRARY  := $(addprefix $(P)/lib/,start.o string.o format.o dataset.o text.o \
-	scrypt.o screen.o mailbox.o)
+	scrypt.o screen.o mailbox.o \
+	net.o)
 PROGRAMS := $(addprefix $(P)/,count victim selftest disktest \
 	command sort spool spool-crash edit \
-	mail mailer)
+	mail mailer network net connect nettest)
 
 .PHONY: all run check clean
 .SECONDARY:
@@ -70,6 +72,10 @@ SYSTEM := "SYSTEM.PROGRAMS(COMMAND)=$(P)/command" \
 	"SYSTEM.PROGRAMS(EDIT)=$(P)/edit" \
 	"SYSTEM.PROGRAMS(MAIL)=$(P)/mail" \
 	"SYSTEM.PROGRAMS(MAILER)=$(P)/mailer" \
+	"SYSTEM.PROGRAMS(NETWORK)=$(P)/network" \
+	"SYSTEM.PROGRAMS(NET)=$(P)/net" \
+	"SYSTEM.PROGRAMS(CONNECT)=$(P)/connect" \
+	--default SYSTEM.NETWORK=system/network.txt \
 	--text SYSTEM.HELP=system/help.txt "SYSTEM.EXEC(DEMO)=system/demo.exec"
 
 # The disk you work with. It keeps your own datasets when it is rebuilt.
@@ -83,6 +89,7 @@ $(B)/tims.fba: $(B)/supervisor.bin $(PROGRAMS) $(wildcard system/*) \
 		tools/mkdisk.py
 	$(PYTHON) tools/mkdisk.py build --fresh $@ $< \
 		"SYSTEM.PROGRAMS(DISKTEST)=$(P)/disktest" \
+		"SYSTEM.PROGRAMS(NETTEST)=$(P)/nettest" \
 		"SYSTEM.PROGRAMS(VICTIM)=$(P)/victim" $(SYSTEM) \
 		"SYSTEM.EXEC(LANGUAGE)=tests/language.exec"
 
@@ -110,6 +117,24 @@ $(P)/parts/%.o: programs/command/%.c Makefile
 	@mkdir -p $(@D)
 	$(CC) $(PROGRAM_CFLAGS) -c -o $@ $<
 
+# The network service has lwIP in it, whose code is not held to our
+# warnings.
+LWIP := third_party/lwip/src
+LWIP_OBJS := $(patsubst $(LWIP)/%.c,$(P)/lwip/%.o,\
+	$(wildcard $(LWIP)/core/*.c $(LWIP)/core/ipv4/*.c))
+LWIP_CFLAGS := $(PROGRAM_CFLAGS) -Ithird_party/port -I$(LWIP)/include
+
+$(P)/network: $(addprefix $(P)/parts/,network.o libc.o) $(LWIP_OBJS) $(LIBRARY)
+	$(CC) $(PROGRAM_LDFLAGS) -o $@ $^ -lgcc
+
+$(P)/parts/%.o: programs/network/%.c Makefile
+	@mkdir -p $(@D)
+	$(CC) $(LWIP_CFLAGS) -c -o $@ $<
+
+$(P)/lwip/%.o: $(LWIP)/%.c Makefile
+	@mkdir -p $(@D)
+	$(CC) $(LWIP_CFLAGS) -w -c -o $@ $<
+
 $(P)/%: $(P)/%.o $(LIBRARY)
 	$(CC) $(PROGRAM_LDFLAGS) -o $@ $^ -lgcc
 
@@ -133,10 +158,11 @@ check: all test-disk
 	HERCULES="$(HERCULES)" $(PYTHON) tests/batch.py
 	HERCULES="$(HERCULES)" $(PYTHON) tests/service.py
 	HERCULES="$(HERCULES)" $(PYTHON) tests/mail.py
+	HERCULES="$(HERCULES)" $(PYTHON) tests/network.py
 	HERCULES="$(HERCULES)" NM=$(CROSS)nm sh tests/boot.sh
 
 # Leaves your disk alone.
 clean:
 	rm -rf build
 
--include $(OBJS:.o=.d) $(wildcard $(P)/*.d $(P)/*/*.d)
+-include $(OBJS:.o=.d) $(wildcard $(P)/*.d $(P)/*/*.d $(P)/*/*/*.d)

@@ -15,6 +15,8 @@ struct service {
 	char name[NAME_MAX + 1];	/* empty if unused */
 	struct task *task;
 	u64 ecb;			/* to post when a message comes */
+	bool tell_ended;		/* it wants to know when callers end */
+	u64 ended[2];			/* callers that have; a bit each */
 };
 
 struct message {
@@ -37,7 +39,7 @@ static struct service *find_service(const char *name)
 	return NULL;
 }
 
-int service_register(const char *name)
+int service_register(const char *name, bool tell_ended)
 {
 	struct service *s;
 
@@ -50,6 +52,7 @@ int service_register(const char *name)
 		return -E_LIMIT;
 	memcpy(s->name, name, strlen(name) + 1);
 	s->task = current;
+	s->tell_ended = tell_ended;
 	s->ecb = 0;
 	return 0;
 }
@@ -60,6 +63,15 @@ static void release(struct message *m)
 		frames_put(m->data, 1);
 	m->data = 0;
 	m->state = MESSAGE_FREE;
+}
+
+static void wake_service(struct service *s)
+{
+	u64 ecb = s->ecb;
+
+	s->ecb = 0;
+	if (ecb)
+		ecb_post(s->task->session, ecb, 0, 0);
 }
 
 static void answer(struct message *m, u32 code)
@@ -113,11 +125,9 @@ s64 service_call(u64 address)
 	m->reply = (u64)request.reply;
 	m->reply_size = request.reply_size;
 	m->ecb = ecb;
-	if (s->ecb) {
-		ecb = s->ecb;
-		s->ecb = 0;
-		ecb_post(s->task->session, ecb, 0, 0);
-	}
+	if (s->tell_ended)
+		current->called |= 1U << (s - services);
+	wake_service(s);
 	return 0;
 }
 
@@ -136,6 +146,12 @@ s64 service_receive(u64 address)
 		return -E_SERVICE;
 	if (!space_read(space, &r, address, sizeof(r), current->key))
 		return -E_ADDRESS;
+	/* These come first: a new task may have the same number. */
+	for (int i = 0; i < 128; i++)
+		if (s->ended[i / 64] >> i % 64 & 1) {
+			s->ended[i / 64] &= ~(1UL << i % 64);
+			return CALLER_ENDED + i;
+		}
 	for (int i = 0; i < MESSAGES_MAX; i++)
 		if (messages[i].state == MESSAGE_QUEUED &&
 		    messages[i].service == s &&
@@ -151,6 +167,7 @@ s64 service_receive(u64 address)
 		return -E_WAIT;
 	}
 	r.length = m->length;
+	r.caller = m->caller->id;
 	r.privileges = m->caller->session->privileges;
 	memcpy(r.user, m->caller->session->user, sizeof(r.user));
 	if (!space_write(space, (u64)r.buffer, (void *)m->data,
@@ -208,7 +225,16 @@ void service_task_ended(struct task *task)
 			answer(m, CALL_FAILED | E_SERVICE);
 		}
 	}
-	for (int i = 0; i < SERVICES_MAX; i++)
-		if (services[i].name[0] && services[i].task == task)
-			memset(&services[i], 0, sizeof(services[i]));
+	for (int i = 0; i < SERVICES_MAX; i++) {
+		struct service *s = &services[i];
+
+		if (!s->name[0])
+			continue;
+		if (s->task == task) {
+			memset(s, 0, sizeof(*s));
+		} else if (task->called >> i & 1) {
+			s->ended[task->id / 64] |= 1UL << task->id % 64;
+			wake_service(s);
+		}
+	}
 }

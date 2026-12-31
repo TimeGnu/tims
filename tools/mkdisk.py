@@ -4,6 +4,7 @@
 """Build, update or check a TIMS system volume on an FBA disk image.
 
     mkdisk.py build IMAGE SUPERVISOR [NAME=FILE ...] [--text NAME=FILE ...]
+                    [--default NAME=FILE ...]
     mkdisk.py check IMAGE
     mkdisk.py list IMAGE
     mkdisk.py get IMAGE NAME
@@ -300,8 +301,11 @@ def build(args):
         name, _, path = item.partition("=")
         with open(path, "rb") as f:
             add(name, Dataset(STREAM, f.read()))
-    for item in args.text:
+    for item in args.default + args.text:
         name, _, path = item.partition("=")
+        if (item in args.default and
+                b"".join(split_name(name)) in datasets):
+            continue
         with open(path, encoding="utf-8") as f:
             lines = [line.encode() for line in f.read().splitlines()]
         data = b"".join(struct.pack(">H", len(x)) + x for x in lines)
@@ -345,6 +349,8 @@ def main():
     p.add_argument("supervisor")
     p.add_argument("streams", nargs="*", metavar="NAME=FILE")
     p.add_argument("--text", nargs="*", default=[], metavar="NAME=FILE")
+    p.add_argument("--default", nargs="*", default=[], metavar="NAME=FILE",
+                   help="like --text, but only if there is none yet")
     p.add_argument("--megabytes", type=int, default=64)
     p.add_argument("--name", default="TIMS01")
     p.add_argument("--fresh", action="store_true",

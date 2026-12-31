@@ -6,6 +6,7 @@
 #include "display.h"
 #include "interrupt.h"
 #include "io.h"
+#include "link.h"
 #include "lowcore.h"
 #include "printer.h"
 #include "storage.h"
@@ -147,6 +148,7 @@ static struct {
 } services[] = {
 	{ .name = "SPOOL", .program = "SPOOL" },
 	{ .name = "MAIL", .program = "MAILER" },
+	{ .name = "NETWORK", .program = "NETWORK" },
 };
 
 #define SERVICES ((int)(sizeof(services) / sizeof(services[0])))
@@ -326,6 +328,7 @@ void supervisor_main(u32 ipl_subchannel)
 	test_large();
 	test_sessions();
 	console_accept_input();
+	link_init();
 	printer_init();		/* before terminals begin I/O of their own */
 	terminal_init();
 	run_sessions();

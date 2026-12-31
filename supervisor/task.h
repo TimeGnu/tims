@@ -52,6 +52,7 @@ struct task {
 	int level, best_level, worst_level;
 	u8 key;
 	bool user_list;			/* may reach SYSTEM.USERS now */
+	u32 called;			/* services, one bit each */
 	char acting_for[NAME_MAX + 1];	/* a service, on a user's behalf */
 
 	u64 kernel_stack, kernel_sp;

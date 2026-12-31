@@ -113,6 +113,11 @@ const char *error_text(long error)
 	case E_IO: return "disk error";
 	case E_ACCESS: return "you are not allowed to do that";
 	case E_SERVICE: return "that service is not running";
+	case E_NETWORK: return "there is no network";
+	case E_HOST: return "no such host is known";
+	case E_REFUSED: return "the other side refused";
+	case E_TIMEOUT: return "no answer";
+	case E_CLOSED: return "the connection has ended";
 	default: return "unknown error";
 	}
 }

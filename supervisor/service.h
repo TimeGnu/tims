@@ -6,7 +6,7 @@
 #include "task.h"
 
 /* Messages between programs and services; see include/tims/svc.h. */
-int service_register(const char *name);
+int service_register(const char *name, bool tell_ended);
 s64 service_call(u64 request);
 s64 service_receive(u64 request);
 int service_reply(int message, u64 data, s64 length);

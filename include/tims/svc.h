@@ -38,7 +38,7 @@
 #define SVC_SCREENGET	30	/* (buffer, size, ecb) -> length */
 #define SVC_SCREENEND	31	/* (); back to line by line */
 #define SVC_CALL	32	/* (struct call_request); posts its ECB */
-#define SVC_SERVICE	33	/* (name); trusted only, like the next six */
+#define SVC_SERVICE	33	/* (name, tell of ended callers); trusted */
 #define SVC_RECEIVE	34	/* (struct received) -> message */
 #define SVC_REPLY	35	/* (message, data, length or error) */
 #define SVC_JOBSTART	36	/* (struct job_request) -> job session */
@@ -49,6 +49,9 @@
 #define SVC_RESTART	41	/* (service name); operators only */
 #define SVC_JOBWATCH	42	/* (name, ecb) -> job session, as JOBSTART */
 #define SVC_ACTFOR	43	/* (user): use their datasets; services only */
+#define SVC_RANDOM	44	/* (buffer, length up to 256) -> 1 if weak */
+#define SVC_LINKREAD	45	/* (buffer, size, ecb) -> length; services */
+#define SVC_LINKWRITE	46	/* (data, length); services only */
 #define SVC_USERLIST	27	/* (on); trusted only: reach SYSTEM.USERS */
 
 #ifndef __ASSEMBLER__
@@ -89,7 +92,15 @@ struct received {
 	unsigned long length;		/* and these by the supervisor */
 	unsigned int privileges;
 	char user[9];
+	int caller;			/* the task that asks */
 };
+
+/*
+ * To a service that asked for it with SVC_SERVICE, SVC_RECEIVE may return
+ * this instead of a message, plus the number of a task that has called the
+ * service before and has now ended.
+ */
+#define CALLER_ENDED	1000
 
 struct job_request {
 	char name[9], user[9];
@@ -120,6 +131,11 @@ struct job_request {
 #define E_ACCESS	12	/* not allowed */
 #define E_WAIT		13	/* nothing yet; the ECB will be posted */
 #define E_SERVICE	14	/* the service is not running */
+#define E_NETWORK	15	/* there is no network */
+#define E_HOST		16	/* nobody knows the name */
+#define E_REFUSED	17	/* the other side does not want to talk */
+#define E_TIMEOUT	18	/* no answer */
+#define E_CLOSED	19	/* the connection has ended */
 
 /*
  * An event control block is a 32-bit word: a posted bit and a completion

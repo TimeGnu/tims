@@ -16,7 +16,7 @@ static void put(struct out *out, char c)
 }
 
 /* %s %c %d %u %x with l, zero or space padding, and - for left-justify */
-static size_t format_list(char *to, size_t size, const char *f, va_list args)
+size_t format_list(char *to, size_t size, const char *f, va_list args)
 {
 	struct out out = { to, size, 0 };
 

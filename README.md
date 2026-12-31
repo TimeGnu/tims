@@ -4,9 +4,9 @@ TIMS, the Time-sharing Interactive Multi-user System, is a new operating
 system for 64-bit z/Architecture. It runs in the Hercules emulator and is
 meant to feel like a classic mainframe.
 
-**Status:** milestone 8 of 14. Several users can log on at 3270
-terminals, edit datasets on a full screen, run programs and scripts, and
-submit batch jobs and printing.
+**Status:** milestone 10 of 14. Several users can log on at 3270
+terminals, edit datasets on a full screen, run programs, scripts and
+batch jobs, send each other mail, and use TCP/IP.
 
 ## Building
 
@@ -67,7 +67,8 @@ Up to 8 users can connect, or more if you add devices to
 To write something, try `EDIT NOTES`; PF1 explains the editor, and PF3
 saves and leaves. `SUBMIT command` runs any command as a batch job, whose
 output goes to your `SPOOL` library. `PRINT dataset` prints on the 1403,
-which Hercules writes to `disk/printer.txt`.
+which Hercules writes to `disk/printer.txt`. `MAIL` shows your mail, and
+`MAIL BOB` writes to Bob.
 
 Closing the connection logs you off. Hercules listens on every network
 interface and nothing is encrypted, so do not leave the port open to
@@ -86,6 +87,43 @@ Two Hercules commands act as keys on the operator's panel:
 | `ext`     | TIMS shows the date, time and how long it has been up |
 | `restart` | TIMS stops at once, without logging anyone off        |
 
+## Networking
+
+TIMS reaches the network over a private link to the machine that runs
+Hercules, which passes its packets on. On GNU/Linux:
+
+1. In `conf/tims.cnf`, take away the `#` in front of `0E20.2 CTCI`.
+2. Let Hercules set up the link. Either run Hercules as root, or once give
+   its helper the right to:
+
+       sudo chown root:root /path/to/hercifc
+       sudo chmod 4750 /path/to/hercifc
+
+   and make sure that your user belongs to its group. `hercifc` is
+   installed beside `hercules`.
+3. Pass packets on to the internet. Put the name of your own network
+   interface for `eth0`; `ip route` shows it after `dev`:
+
+       sudo sysctl net.ipv4.ip_forward=1
+       sudo iptables -t nat -A POSTROUTING -s 192.168.200.0/24 -o eth0 -j MASQUERADE
+       sudo iptables -A FORWARD -s 192.168.200.0/24 -j ACCEPT
+       sudo iptables -A FORWARD -d 192.168.200.0/24 -m state --state RELATED,ESTABLISHED -j ACCEPT
+
+   These last until the next restart of the machine.
+
+Then, in TIMS:
+
+    NET                         the state of the network
+    NET PING 9.9.9.9
+    NET LOOKUP www.gnu.org
+    CONNECT host port           talk to a server in lines of text
+
+If the addresses 192.168.200.x are in use on your network, change them in
+`conf/tims.cnf` and, with `EDIT SYSTEM.NETWORK`, in TIMS. It also names
+the name servers.
+
+Nothing is encrypted yet. Do not send passwords over these connections.
+
 ## Testing
 
     make check
@@ -93,7 +131,8 @@ Two Hercules commands act as keys on the operator's panel:
 This boots TIMS under several configurations, including ones that must
 fail, works at its console and at 3270 terminals, and kills it in the
 middle of disk writes. It takes a few minutes, and needs `s3270`, the
-scriptable terminal from the x3270 family.
+scriptable terminal from the x3270 family. The network tests also need
+root, `iproute2` and `dnsmasq`, and are skipped without.
 
 ## Wait codes
 
@@ -125,6 +164,7 @@ chain. To turn an address into a source line, use:
 | `lib/`        | Library linked into every program              |
 | `system/`     | Scripts and text for the system volume         |
 | `programs/`   | Programs                                       |
+| `third_party/`| lwIP, and what fits it to TIMS                 |
 | `tools/`      | `mkdisk.py`, which builds and checks volumes   |
 | `conf/`       | Hercules configuration                         |
 | `tests/`      | Boot tests                                     |
@@ -137,3 +177,6 @@ TIMS is free software: you can redistribute it and/or modify it under the
 terms of the GNU General Public License as published by the Free Software
 Foundation, either version 3 of the License, or (at your option) any
 later version. It comes with ABSOLUTELY NO WARRANTY. See `COPYING`.
+
+lwIP, in `third_party/lwip/`, has a licence of its own that is compatible
+with this one.

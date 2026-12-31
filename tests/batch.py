@@ -169,6 +169,10 @@ def batch(m, a):
     time.sleep(3.5)
     s = a.run("type spool(j00006)")
     check("a job outlives its user's session", "job 3 ends" in s, s)
+    a.key("Clear")
+    s = a.run("list spool")
+    check("and logging off does not repeat it", "J00006" in s and
+          "J00007" not in s, s)
 
     a.run("submit victim S0")
     s = a.wait("J00007")

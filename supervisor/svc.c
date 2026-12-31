@@ -7,6 +7,8 @@
 #include "console.h"
 #include "dataset.h"
 #include "display.h"
+#include "link.h"
+#include "random.h"
 #include "printer.h"
 #include "service.h"
 #include "storage.h"
@@ -226,7 +228,7 @@ static s64 svc_service(int number, u64 a, u64 b, u64 c)
 		if (!space_read_string(space, name, a, sizeof(name),
 				       current->key))
 			return -E_ADDRESS;
-		return service_register(name);
+		return service_register(name, b != 0);
 	case SVC_RECEIVE:
 		return service_receive(a);
 	case SVC_REPLY:
@@ -240,6 +242,12 @@ static s64 svc_service(int number, u64 a, u64 b, u64 c)
 		if (!job.ecb || (u64)job.ecb % 4 != 0)
 			return -E_ADDRESS;
 		return job_start(&job, text);
+	case SVC_LINKREAD:
+	case SVC_LINKWRITE:
+		if (current->session->kind != SESSION_SERVICE)
+			return -E_ACCESS;
+		return number == SVC_LINKREAD ? link_read(a, b, c)
+					      : link_write(a, b);
 	case SVC_ACTFOR:
 		if (current->session->kind != SESSION_SERVICE)
 			return -E_ACCESS;
@@ -404,6 +412,19 @@ void svc_dispatch(struct interrupt_frame *frame, u16 number)
 			result = supervisor_restart(name) ? 0 : -E_NOT_FOUND;
 		break;
 	}
+	case SVC_RANDOM: {
+		u8 random[256];
+		bool strong;
+
+		result = -E_ARGUMENT;
+		if (b > sizeof(random))
+			break;
+		strong = random_fill(random, b);
+		result = !space_write(&session->space, a, random, b,
+				      current->key) ? -E_ADDRESS : !strong;
+		memset(random, 0, sizeof(random));
+		break;
+	}
 	case SVC_CALL:
 		result = service_call(a);
 		break;
@@ -411,6 +432,8 @@ void svc_dispatch(struct interrupt_frame *frame, u16 number)
 	case SVC_RECEIVE:
 	case SVC_REPLY:
 	case SVC_JOBSTART:
+	case SVC_LINKREAD:
+	case SVC_LINKWRITE:
 	case SVC_ACTFOR:
 	case SVC_JOBWATCH:
 	case SVC_JOBKILL:

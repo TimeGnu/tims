@@ -4,6 +4,7 @@
 #ifndef TIMS_TIMS_H
 #define TIMS_TIMS_H
 
+#include <stdarg.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -213,6 +214,7 @@ int strcmp(const char *a, const char *b);
 void say(const char *format, ...) __attribute__((format(printf, 1, 2)));
 size_t format(char *to, size_t size, const char *format, ...)
 	__attribute__((format(printf, 3, 4)));
+size_t format_list(char *to, size_t size, const char *format, va_list args);
 
 char upper(char c);
 void make_upper(char *s);

@@ -13,6 +13,7 @@
 #include "service.h"
 #include "console.h"
 #include "display.h"
+#include "link.h"
 #include "loader.h"
 #include "lowcore.h"
 #include "storage.h"
@@ -255,6 +256,7 @@ void task_end(u32 completion)
 
 	terminal_task_ended(session->terminal, task->id);
 	service_task_ended(task);
+	link_task_ended(task->id);
 	if (!task->parent)		/* output so far is worth keeping */
 		dataset_close_output(session);
 	dataset_task_ended(task, !(completion & ECB_ABENDED));
@@ -343,15 +345,19 @@ bool timer_set(struct session *session, u64 ecb, u64 hundredths, u8 key)
 
 	if (ecb % 4 != 0 || !space_write(&session->space, ecb, &zero, 4, key))
 		return false;
+	/* Setting a timer again for the same ECB replaces it. */
 	for (i = 0; i < TIMERS_MAX; i++)
-		if (!timers[i].session) {
-			timers[i].session = session;
-			timers[i].ecb = ecb;
-			timers[i].when = tod_clock() +
-					 hundredths * (TOD_SECOND / 100);
-			return true;
-		}
-	return false;
+		if (timers[i].session == session && timers[i].ecb == ecb)
+			break;
+	if (i == TIMERS_MAX)
+		for (i = 0; i < TIMERS_MAX && timers[i].session; i++)
+			;
+	if (i == TIMERS_MAX)
+		return false;
+	timers[i].session = session;
+	timers[i].ecb = ecb;
+	timers[i].when = tod_clock() + hundredths * (TOD_SECOND / 100);
+	return true;
 }
 
 void timer_check(void)

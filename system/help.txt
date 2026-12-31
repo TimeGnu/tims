@@ -44,4 +44,9 @@ else or even log off. What it writes goes to your library SPOOL, in a
 member with the job's name. JOBS lists the jobs that wait or run, and
 CANCEL J00012 ends one.
 
+MAIL
+
+MAIL shows your mailbox, and MAIL and a user's name writes a message.
+MAIL SEND BOB Subject sends the dataset that INPUT is assigned to.
+
 While a program runs, type CANCEL on its own to stop it.
