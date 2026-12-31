@@ -10,11 +10,13 @@ import re
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 
 HERCULES = os.environ.get("HERCULES", "hercules")
 INTERFACE = "timstest"      # for the network tests
+TIMS, HOST = "192.168.200.2", "192.168.200.1"
 
 
 def free_port():
@@ -96,6 +98,22 @@ class Machine:
     def remove(self):
         self.stop()
         shutil.rmtree(self.directory, ignore_errors=True)
+
+
+def network_machine(folder, nameserver=None):
+    """A machine on the test link, with its own configuration."""
+    disk = os.path.join(folder, "disk.fba")
+    config = os.path.join(folder, "network.txt")
+    shutil.copy("build/tims.fba", disk)
+    with open(config, "w", encoding="utf-8") as f:
+        f.write(f"ADDRESS {TIMS}\nGATEWAY {HOST}\n")
+        if nameserver:
+            f.write(f"NAMESERVER {nameserver}\n")
+    subprocess.run([sys.executable, "tools/mkdisk.py", "build", disk,
+                    "build/supervisor.bin", "--text",
+                    "SYSTEM.NETWORK=" + config], check=True,
+                   stdout=subprocess.DEVNULL)
+    return Machine(disk, network=(TIMS, HOST))
 
 
 class Terminal:
