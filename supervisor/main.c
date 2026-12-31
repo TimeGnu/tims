@@ -146,6 +146,7 @@ static struct {
 	bool given_up;
 } services[] = {
 	{ .name = "SPOOL", .program = "SPOOL" },
+	{ .name = "MAIL", .program = "MAILER" },
 };
 
 #define SERVICES ((int)(sizeof(services) / sizeof(services[0])))

@@ -33,9 +33,10 @@ OBJS := $(addprefix $(B)/,head.o entry.o main.o interrupt.o failure.o \
 	volume.o dataset.o terminal.o display.o service.o printer.o \
 	console.o ebcdic.o)
 LIBRARY  := $(addprefix $(P)/lib/,start.o string.o format.o dataset.o text.o \
-	scrypt.o screen.o)
+	scrypt.o screen.o mailbox.o)
 PROGRAMS := $(addprefix $(P)/,count victim selftest disktest \
-	command sort spool spool-crash edit)
+	command sort spool spool-crash edit \
+	mail mailer)
 
 .PHONY: all run check clean
 .SECONDARY:
@@ -67,6 +68,8 @@ SYSTEM := "SYSTEM.PROGRAMS(COMMAND)=$(P)/command" \
 	"SYSTEM.PROGRAMS(SORT)=$(P)/sort" \
 	"SYSTEM.PROGRAMS(SPOOL)=$(P)/$(SPOOL)" \
 	"SYSTEM.PROGRAMS(EDIT)=$(P)/edit" \
+	"SYSTEM.PROGRAMS(MAIL)=$(P)/mail" \
+	"SYSTEM.PROGRAMS(MAILER)=$(P)/mailer" \
 	--text SYSTEM.HELP=system/help.txt "SYSTEM.EXEC(DEMO)=system/demo.exec"
 
 # The disk you work with. It keeps your own datasets when it is rebuilt.
@@ -129,6 +132,7 @@ check: all test-disk
 	HERCULES="$(HERCULES)" $(PYTHON) tests/terminals.py
 	HERCULES="$(HERCULES)" $(PYTHON) tests/batch.py
 	HERCULES="$(HERCULES)" $(PYTHON) tests/service.py
+	HERCULES="$(HERCULES)" $(PYTHON) tests/mail.py
 	HERCULES="$(HERCULES)" NM=$(CROSS)nm sh tests/boot.sh
 
 # Leaves your disk alone.

@@ -186,7 +186,7 @@ static bool good_user_name(const char *name)
 		"SYSTEM", "SOURCE", "PROGRAMS", "EXEC", "MAIL", "JOBS", "TEXT",
 		"DATA", "TEST", "USERS", "USER", "INPUT", "OUTPUT", "CONSOLE",
 		"SPOOL", "NETWORK", "LISTING", "NOTES", "BACKUP", "TEMP",
-		"PUBLIC", "SHARED",
+		"PUBLIC", "SHARED", "READ", "SEND", "LIST", "DELETE", "REPLY",
 	};
 	size_t length = strlen(name);
 

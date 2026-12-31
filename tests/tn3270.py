@@ -196,6 +196,17 @@ class Terminal:
             self.enter(password)
         self.wait_state("READY")
 
+    def add_user(self, name, password):
+        """Add a user, as one who may."""
+        self.wait_state("READY")
+        self.enter("adduser " + name)
+        for question in ("New password", "same again"):
+            self.wait(question)
+            self.wait_state("PASSWORD")
+            self.enter(password)
+        self.wait(f"User {name.upper()} added")
+        self.wait_state("READY")
+
     def logon(self, user, password):
         self.wait("Enter LOGON")
         self.wait_state("INPUT")

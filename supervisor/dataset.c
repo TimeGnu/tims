@@ -118,6 +118,9 @@ static bool allowed(const struct catalog_key *key, bool change)
 
 	if (is_user_list(key))
 		return current->user_list;
+	/* What a service does for a user, it does with that user's rights. */
+	if (current->acting_for[0])
+		return owned_by(key, current->acting_for);
 	/* Jobs that wait are nobody else's business. */
 	if (memcmp(key->dataset, "SYSTEM.JOBS", 11) == 0)
 		return owned_by(key, session->user);
