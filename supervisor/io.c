@@ -51,7 +51,6 @@ struct irb {
 #define DEVICE_ATTENTION	0x80
 #define DEVICE_ENDED		0x0c	/* channel end and device end */
 
-#define IO_TIME_LIMIT		(5 * TOD_SECOND)
 
 /* The channel subsystem takes the subchannel ID in register 1. */
 #define SUBCHANNEL_OP(name, instruction, type, access)			\
@@ -141,10 +140,10 @@ static enum io_result judge(const struct irb *irb)
 void io_interrupt_from(u32 subchannel)
 {
 	struct irb irb;
+	bool expected = false;
 
 	if (test_subchannel(subchannel, &irb) != 0)
 		return;
-	note_attention(subchannel, &irb);
 	if (irb.control & IRB_START_FUNCTION &&
 	    irb.control & (IRB_SECONDARY | IRB_ALERT))
 		for (int i = 0; i < SLOTS; i++)
@@ -152,7 +151,12 @@ void io_interrupt_from(u32 subchannel)
 				requests[i].result = judge(&irb);
 				requests[i].subchannel = 0;
 				task_wake(requests[i].task);
+				expected = true;
 			}
+	/* The end of something we gave up on also deserves attention. */
+	if (!expected && irb.device_status & DEVICE_ENDED)
+		irb.device_status |= DEVICE_ATTENTION;
+	note_attention(subchannel, &irb);
 	run_attentions();
 }
 
@@ -221,7 +225,20 @@ enum io_result io_enable(u32 subchannel)
 	return IO_ERROR;
 }
 
-enum io_result io_run(u32 subchannel, struct ccw *program)
+/* Make a subchannel forget what it was doing. */
+static void clear_subchannel(u32 subchannel)
+{
+	register u64 r1 asm("1") = subchannel;
+	struct irb irb;
+	u64 start = tod_clock();
+
+	asm volatile("csch" : : "d" (r1) : "cc", "memory");
+	while (test_subchannel(subchannel, &irb) != 0 &&
+	       tod_clock() - start < TOD_SECOND)
+		;
+}
+
+enum io_result io_run_for(u32 subchannel, struct ccw *program, u64 limit)
 {
 	struct orb orb = {
 		.flags = ORB_FORMAT_1 | ORB_ALL_PATHS,
@@ -237,13 +254,15 @@ enum io_result io_run(u32 subchannel, struct ccw *program)
 			return IO_NOT_OPERATIONAL;
 		if (test_subchannel(subchannel, &irb) == 0)
 			note_attention(subchannel, &irb);
-		if (tod_clock() - start > IO_TIME_LIMIT)
+		if (tod_clock() - start > limit)
 			return IO_TIMEOUT;
 	}
 
 	for (;;) {
-		if (tod_clock() - start > IO_TIME_LIMIT)
+		if (tod_clock() - start > limit) {
+			clear_subchannel(subchannel);
 			return IO_TIMEOUT;
+		}
 		cc = test_subchannel(subchannel, &irb);
 		if (cc == 3)
 			return IO_NOT_OPERATIONAL;
@@ -257,4 +276,9 @@ enum io_result io_run(u32 subchannel, struct ccw *program)
 	}
 	run_attentions();
 	return judge(&irb);
+}
+
+enum io_result io_run(u32 subchannel, struct ccw *program)
+{
+	return io_run_for(subchannel, program, 5 * TOD_SECOND);
 }

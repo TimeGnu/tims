@@ -105,8 +105,9 @@ static bool is_user_list(const struct catalog_key *key)
 
 /*
  * Users own what starts with their name. Everyone may read SYSTEM
- * datasets, except for the list of users. Trusted programs, those with
- * a key below KEY_PROGRAM, may also manage the list of users.
+ * datasets, except for the list of users. Only a trusted program can
+ * reach that, and only while it says that it means to, so that it cannot
+ * be talked into it with a dataset name.
  */
 static bool allowed(const struct catalog_key *key, bool change)
 {
@@ -116,7 +117,7 @@ static bool allowed(const struct catalog_key *key, bool change)
 		return true;
 
 	if (is_user_list(key))
-		return current->key < KEY_PROGRAM;
+		return current->user_list;
 	if (owned_by(key, session->user))
 		return true;
 	if (owned_by(key, "SYSTEM"))

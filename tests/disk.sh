@@ -28,7 +28,7 @@ mkdisk() {
 	"$PYTHON" tools/mkdisk.py "$@"
 }
 
-sed -e "s|disk/tims.fba|$disk|; s|build/tims.fba|$disk|" -e '/^CNSLPORT/d' \
+sed -e "s|disk/tims.fba|$disk|" -e '/^CNSLPORT/d' \
 	conf/tims.cnf > "$work/cnf"
 
 run() {

@@ -13,6 +13,7 @@
 #include "loader.h"
 #include "lowcore.h"
 #include "storage.h"
+#include "terminal.h"
 
 #define TASKS_MAX		128
 #define SESSIONS_MAX		32
@@ -36,6 +37,7 @@ static struct { u64 when, ecb; struct session *session; } timers[TIMERS_MAX];
 static struct task *ready_first[LEVELS], *ready_last[LEVELS];
 static struct task *finished;		/* its stack can go once we leave it */
 static bool reschedule;
+static u64 dispatched;			/* when the running task got the CPU */
 
 struct task supervisor_task;
 struct task *current = &supervisor_task;
@@ -121,10 +123,13 @@ static void schedule(void)
 	struct task *previous = current;
 	struct task *next;
 
+	if (previous->session)
+		previous->session->cpu += tod_clock() - dispatched;
 	while (!(next = pick())) {
 		set_slice(NO_SLICE);
 		interrupt_wait();
 	}
+	dispatched = tod_clock();
 	reschedule = false;
 	next->state = TASK_RUNNING;
 	set_slice(next->session ? SLICE(next->level) : NO_SLICE);
@@ -245,6 +250,10 @@ void task_end(u32 completion)
 		for (int i = 0; i < TIMERS_MAX; i++)
 			if (timers[i].session == session)
 				timers[i].session = NULL;
+		if (session->terminal) {
+			session->terminal->ecb = 0;
+			session->terminal->session = NULL;
+		}
 		space_destroy(&session->space);
 		session->completion = completion;
 		session->ended = true;
@@ -409,7 +418,7 @@ int task_attach(struct session *session, struct task *parent,
 
 struct session *session_start(const char *name, enum session_kind kind,
 			      const char *program, const char *parameter,
-			      u8 key)
+			      u8 key, struct terminal *terminal)
 {
 	struct session *session = NULL;
 	int i;
@@ -423,6 +432,10 @@ struct session *session_start(const char *name, enum session_kind kind,
 	for (i = 0; i < NAME_MAX && name[i]; i++)
 		session->name[i] = name[i];
 	session->kind = kind;
+	session->started = tod_clock();
+	session->terminal = terminal;
+	if (terminal)
+		terminal->session = session;
 	if (!space_create(&session->space, SESSION_FRAME_LIMIT))
 		return NULL;
 	session->in_use = true;
@@ -440,4 +453,29 @@ u32 session_finish(struct session *session)
 		task_block();
 	session->in_use = false;
 	return session->completion;
+}
+
+bool session_describe(u64 n, struct session_info *info)
+{
+	struct session *s = NULL;
+	int i;
+
+	for (i = 0; i < SESSIONS_MAX; i++)
+		if (sessions[i].in_use && !sessions[i].ended && n-- == 0) {
+			s = &sessions[i];
+			break;
+		}
+	if (!s)
+		return false;
+	memset(info, 0, sizeof(*info));
+	memcpy(info->name, s->name, sizeof(s->name));
+	memcpy(info->user, s->user, sizeof(s->user));
+	info->kind = (u8)s->kind;
+	info->pages = (u32)s->space.frames;
+	info->started = s->started;
+	info->cpu = s->cpu;
+	for (i = 1; i < TASKS_MAX; i++)
+		if (tasks[i].state != TASK_UNUSED && tasks[i].session == s)
+			info->tasks++;
+	return true;
 }

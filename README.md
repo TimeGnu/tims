@@ -4,9 +4,9 @@ TIMS, the Time-sharing Interactive Multi-user System, is a new operating
 system for 64-bit z/Architecture. It runs in the Hercules emulator and is
 meant to feel like a classic mainframe.
 
-**Status:** milestone 5 of 14. TIMS runs programs in protected sessions,
-shares the CPU between them and keeps datasets on disk. It has no logon
-or commands yet.
+**Status:** milestone 6 of 14. Users can log on at the operator console,
+keep datasets, run programs and write scripts. Only one person can use it
+at a time until 3270 terminals arrive in milestone 7.
 
 ## Building
 
@@ -16,7 +16,10 @@ for `s390x`. On Debian-based systems the last two are the packages
 
     make
 
-This creates `build/tims.fba`, a bootable disk image.
+This creates `disk/tims.fba`, a bootable disk. Building again upgrades
+TIMS on that disk and keeps your own datasets, and `make clean` leaves it
+alone. Shut TIMS down before you build. For a fresh start, delete the
+file.
 
 ## Running
 
@@ -24,23 +27,38 @@ You need SDL Hercules Hyperion 4.x (tested with 4.9.1).
 
     make run
 
-At the Hercules prompt, type `ipl 0200`. Once TIMS is ready, two more
-Hercules commands act as keys on the operator's panel:
+At the Hercules prompt, type `ipl 0200`. If Hercules is not on your path,
+use `make run HERCULES=/path/to/hercules`.
 
-| Command   | Effect                                        |
-| --------- | --------------------------------------------- |
+Anything that begins with a slash goes to TIMS; the rest are commands to
+Hercules. So to list your datasets, type `/list`. The first time, TIMS
+asks you to choose a user name and password. Then try:
+
+    /help
+    /demo
+    /type system.help
+    /shutdown
+
+After `/shutdown`, type `quit` to leave Hercules.
+
+The console shows passwords as you type them, and Hercules writes what
+you type to its log if you keep one. Use a password that you use nowhere
+else.
+
+Two more Hercules commands act as keys on the operator's panel:
+
+| Command   | Effect                                                |
+| --------- | ----------------------------------------------------- |
 | `ext`     | TIMS shows the date, time and how long it has been up |
-| `restart` | TIMS stops in an orderly way                  |
-
-Type `quit` to leave Hercules. If
-Hercules is not on your path, use `make run HERCULES=/path/to/hercules`.
+| `restart` | TIMS stops at once, without logging anyone off        |
 
 ## Testing
 
     make check
 
 This boots TIMS under several configurations, including ones that must
-fail, and checks the result.
+fail, types at its console, and kills it in the middle of disk writes.
+It takes a few minutes.
 
 ## Wait codes
 
@@ -70,6 +88,7 @@ chain. To turn an address into a source line, use:
 | `supervisor/` | The supervisor; `head.S` is the entry point    |
 | `include/`    | Interface between programs and the supervisor  |
 | `lib/`        | Library linked into every program              |
+| `system/`     | Scripts and text for the system volume         |
 | `programs/`   | Programs                                       |
 | `tools/`      | `mkdisk.py`, which builds and checks volumes   |
 | `conf/`       | Hercules configuration                         |

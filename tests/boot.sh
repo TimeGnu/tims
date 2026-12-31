@@ -15,7 +15,7 @@ failed=0
 # Edit a copy of the standard configuration, IPL, and keep the log.
 boot() {
 	log=$work/$1.log
-	sed -e "s|build/tims.fba|$2|" -e "/^CNSLPORT/d" -e "${4:-}" \
+	sed -e "s|disk/tims.fba|$2|" -e "/^CNSLPORT/d" -e "${4:-}" \
 		conf/tims.cnf > "$work/$1.cnf"
 	printf '%s\nquit\n' "$3" > "$work/$1.rc"
 	timeout 60 "$HERCULES" -f "$work/$1.cnf" -r "$work/$1.rc" \

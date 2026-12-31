@@ -138,6 +138,61 @@ static inline long dataset_rename(const char *from, const char *to)
 	return SVC(SVC_RENAME, from, to, 0);
 }
 
+/*
+ * Take a line from the terminal if there is one. Otherwise the result is
+ * -E_WAIT, and the ECB will be posted when a line comes.
+ */
+static inline long tget(char *buffer, size_t size, ecb_t *ecb)
+{
+	return SVC(SVC_TGET, buffer, size, ecb);
+}
+
+/* Let a logical name stand for a dataset; an empty name removes it. */
+static inline long assign(const char *logical, const char *dataset)
+{
+	return SVC(SVC_ASSIGN, logical, dataset, 0);
+}
+
+static inline long assigned(const char *logical, char *dataset)
+{
+	return SVC(SVC_ASSIGNED, logical, dataset, 0);
+}
+
+static inline long session_logon(const char *user, unsigned int privileges)
+{
+	return SVC(SVC_LOGON, user, privileges, 0);
+}
+
+/* The user's name (9 bytes) and, as the result, privileges */
+static inline long session_user(char *user)
+{
+	return SVC(SVC_USER, user, 0, 0);
+}
+
+/* Reach the list of users, for as long as it takes. Trusted only. */
+static inline long user_list_access(bool on)
+{
+	return SVC(SVC_USERLIST, on, 0, 0);
+}
+
+static inline long session_status(int n, struct session_info *info)
+{
+	return SVC(SVC_STATUS, n, info, 0);
+}
+
+static inline long system_shutdown(void)
+{
+	return SVC(SVC_SHUTDOWN, 0, 0, 0);
+}
+
+#define CLOCK_SECOND	4096000000UL
+
+/* Time since 1900 began */
+static inline unsigned long clock_now(void)
+{
+	return (unsigned long)SVC(SVC_CLOCK, 0, 0, 0);
+}
+
 /* lib/ */
 void *memset(void *to, int value, size_t length);
 void *memcpy(void *to, const void *from, size_t length);
@@ -150,5 +205,36 @@ int strcmp(const char *a, const char *b);
 void say(const char *format, ...) __attribute__((format(printf, 1, 2)));
 size_t format(char *to, size_t size, const char *format, ...)
 	__attribute__((format(printf, 3, 4)));
+
+char upper(char c);
+void make_upper(char *s);
+bool parse_number(const char *s, long *value);
+
+/* Read one line from the terminal, waiting for it. */
+long read_line(char *buffer, size_t size);
+
+/* Write a clock value as 2026-12-31 17:05:09; needs 20 bytes. */
+void format_time(char *to, unsigned long clock);
+
+/* What an error number means */
+const char *error_text(long error);
+
+/*
+ * Input and output by logical name. If nothing is assigned to the name,
+ * lines come from the terminal, up to an empty one, or go there.
+ */
+struct stream {
+	int dataset;		/* 0 for the terminal */
+};
+
+int stream_open(struct stream *stream, const char *logical, int mode);
+long stream_get(struct stream *stream, char *buffer, size_t size);
+long stream_put(struct stream *stream, const char *text, size_t length);
+long stream_close(struct stream *stream, bool keep);
+
+/* Password hashing: scrypt with r = 8 and p = 1; n is a power of two. */
+bool scrypt(const char *password, size_t password_length,
+	    const uint8_t *salt, size_t salt_length, unsigned long n,
+	    uint8_t hash[32]);
 
 #endif

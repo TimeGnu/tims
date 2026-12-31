@@ -9,9 +9,12 @@
 #include "cpu.h"
 #include "ebcdic.h"
 #include "io.h"
+#include "storage.h"
+#include "terminal.h"
 #include "waitcode.h"
 
 #define CCW_WRITE_LINE	0x09		/* write, then carrier return */
+#define CCW_READ_LINE	0x0a
 #define LINE_MAX	120
 
 static u32 console_subchannel;
@@ -56,6 +59,45 @@ void console_init(void)
 u16 console_device(void)
 {
 	return console_number;
+}
+
+/* The operator has typed a line. */
+static void console_attention(void)
+{
+	static u8 buffer[LINE_MAX + 1] __attribute__((aligned(8)));
+	static bool abandoned;
+	char text[LINE_MAX + 1];
+	struct ccw read = {
+		.command = CCW_READ_LINE,
+		.flags = CCW_SUPPRESS_LENGTH,
+		.count = LINE_MAX,
+		.address = (u32)(uintptr_t)buffer,
+	};
+	size_t length = LINE_MAX;
+
+	/*
+	 * For an empty line there is nothing to read, and the device waits
+	 * for the next one. So do not wait long; and if a read is given up,
+	 * expect the next line to turn up in the buffer all the same.
+	 * Zeros mark the end, since they cannot be typed.
+	 */
+	if (!abandoned || buffer[0] == 0) {
+		memset(buffer, 0, sizeof(buffer));
+		abandoned = io_run_for(console_subchannel, &read,
+				       TOD_SECOND / 5) != IO_OK;
+	} else {
+		abandoned = false;
+	}
+	while (length > 0 && buffer[length - 1] == 0)
+		length--;
+	ebcdic_to_utf8(text, buffer, length);
+	text[length] = '\0';
+	terminal_input(&console_terminal, text, length);
+}
+
+void console_accept_input(void)
+{
+	io_on_attention(console_subchannel, console_attention);
 }
 
 struct line {

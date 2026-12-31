@@ -1,0 +1,17 @@
+* DEMO - A SHORT TOUR OF EXEC
+PARM WHO
+IF &WHO = '' THEN SET WHO = &USER
+SAY Hello, &WHO. It is &TIME UTC on &DATE.
+SET TOTAL = 0
+DO I = 1 TO 10
+  SET TOTAL = &TOTAL + &I
+END
+SAY The numbers from 1 to 10 add up to &TOTAL.
+IF &TOTAL = 55 THEN DO
+  SAY EXEC can count.
+END
+ELSE DO
+  SAY Something is wrong.
+  EXIT 8
+END
+STATUS

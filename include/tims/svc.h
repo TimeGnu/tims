@@ -25,6 +25,25 @@
 #define SVC_NEXT	16	/* (after name, struct dataset_info) */
 #define SVC_DELETE	17	/* (name) */
 #define SVC_RENAME	18	/* (old name, new name) */
+#define SVC_TGET	19	/* (buffer, size, ecb) -> length */
+#define SVC_ASSIGN	20	/* (logical name, dataset) */
+#define SVC_ASSIGNED	21	/* (logical name, buffer) */
+#define SVC_LOGON	22	/* (user, privileges); trusted only */
+#define SVC_STATUS	23	/* (n, struct session_info) */
+#define SVC_CLOCK	24	/* () -> time-of-day clock */
+#define SVC_SHUTDOWN	25	/* (); operators only */
+#define SVC_USER	26	/* (buffer) -> privileges */
+#define SVC_USERLIST	27	/* (on); trusted only: reach SYSTEM.USERS */
+
+#ifndef __ASSEMBLER__
+struct session_info {
+	char name[9], user[9];
+	unsigned char kind;		/* 0 service, 1 interactive, 2 batch */
+	unsigned char tasks;
+	unsigned int pages;		/* of 4 KB */
+	unsigned long started, cpu;	/* time-of-day clock units */
+};
+#endif
 
 /* Privileges */
 #define PRIVILEGE_OPERATOR	1	/* manage the running system */

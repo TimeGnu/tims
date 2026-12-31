@@ -7,6 +7,7 @@
 #include "console.h"
 #include "dataset.h"
 #include "storage.h"
+#include "terminal.h"
 #include "task.h"
 
 #define TPUT_MAX	120
@@ -69,6 +70,8 @@ static s64 svc_tput(u64 text, u64 length)
 			current->key))
 		return -E_ADDRESS;
 	line[length] = '\0';
+	if (!current->session->terminal)
+		return 0;
 	console_line("%s", line);
 	return 0;
 }
@@ -120,6 +123,84 @@ static s64 svc_rename(u64 from, u64 to)
 
 	return get_name(old, from) && get_name(new, to)
 		? dataset_rename(old, new) : -E_ADDRESS;
+}
+
+/* Point a logical name at a dataset, or remove it with an empty one. */
+static s64 svc_assign(u64 name, u64 dataset)
+{
+	struct session *s = current->session;
+	char logical[NAME_MAX + 1], full[FULL_NAME_SIZE];
+	int i, slot = -1;
+
+	if (!space_read_string(&s->space, logical, name, sizeof(logical),
+			       current->key) || !get_name(full, dataset))
+		return -E_ADDRESS;
+	if (!logical[0])
+		return -E_NAME;
+	for (i = ASSIGNED_MAX - 1; i >= 0; i--) {
+		if (memcmp(s->assigned[i].name, logical,
+			   strlen(logical) + 1) == 0) {
+			slot = i;
+			break;
+		}
+		if (!s->assigned[i].name[0])
+			slot = i;
+	}
+	if (!full[0]) {
+		if (i >= 0)
+			s->assigned[i].name[0] = '\0';
+		return 0;
+	}
+	if (slot < 0)
+		return -E_LIMIT;
+	memcpy(s->assigned[slot].name, logical, strlen(logical) + 1);
+	memcpy(s->assigned[slot].dataset, full, sizeof(full));
+	return 0;
+}
+
+static s64 svc_assigned(u64 name, u64 buffer)
+{
+	struct session *s = current->session;
+	char logical[NAME_MAX + 1];
+
+	if (!space_read_string(&s->space, logical, name, sizeof(logical),
+			       current->key))
+		return -E_ADDRESS;
+	for (int i = 0; i < ASSIGNED_MAX; i++)
+		if (logical[0] && memcmp(s->assigned[i].name, logical,
+					 strlen(logical) + 1) == 0)
+			return space_write(&s->space, buffer,
+					   s->assigned[i].dataset,
+					   FULL_NAME_SIZE, current->key)
+				? 0 : -E_ADDRESS;
+	return -E_NOT_FOUND;
+}
+
+/* The command processor has checked a password. */
+static s64 svc_logon(u64 user, u64 privileges)
+{
+	struct session *s = current->session;
+	char name[NAME_MAX + 1];
+
+	if (current->key >= KEY_PROGRAM)
+		return -E_ACCESS;
+	if (!space_read_string(&s->space, name, user, sizeof(name),
+			       current->key))
+		return -E_ADDRESS;
+	memcpy(s->user, name, sizeof(name));
+	memcpy(s->name, name, sizeof(name));
+	s->privileges = (u32)privileges;
+	return 0;
+}
+
+static s64 svc_status(u64 n, u64 buffer)
+{
+	struct session_info info;
+
+	if (!session_describe(n, &info))
+		return -E_NOT_FOUND;
+	return space_write(&current->session->space, buffer, &info,
+			   sizeof(info), current->key) ? 0 : -E_ADDRESS;
 }
 
 static s64 svc_getmain(u64 size)
@@ -191,6 +272,42 @@ void svc_dispatch(struct interrupt_frame *frame, u16 number)
 		break;
 	case SVC_RENAME:
 		result = svc_rename(a, b);
+		break;
+	case SVC_TGET:
+		result = session->terminal
+			? terminal_get(session->terminal, a, b, c)
+			: -E_END;
+		break;
+	case SVC_ASSIGN:
+		result = svc_assign(a, b);
+		break;
+	case SVC_ASSIGNED:
+		result = svc_assigned(a, b);
+		break;
+	case SVC_LOGON:
+		result = svc_logon(a, b);
+		break;
+	case SVC_STATUS:
+		result = svc_status(a, b);
+		break;
+	case SVC_CLOCK:
+		result = (s64)tod_clock();	/* any bit may be set */
+		break;
+	case SVC_SHUTDOWN:
+		result = -E_ACCESS;
+		if (session->privileges & PRIVILEGE_OPERATOR) {
+			supervisor_shut_down();
+			result = 0;
+		}
+		break;
+	case SVC_USERLIST:
+		result = current->key < KEY_PROGRAM ? 0 : -E_ACCESS;
+		current->user_list = result == 0 && a != 0;
+		break;
+	case SVC_USER:
+		result = space_write(&session->space, a, session->user,
+				     sizeof(session->user), current->key)
+			? (s64)session->privileges : -E_ADDRESS;
 		break;
 	default:
 		task_abend(0xf00 | (number & 0xff));	/* Fnn: invalid SVC */

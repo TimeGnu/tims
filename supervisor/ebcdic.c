@@ -37,3 +37,18 @@ size_t utf8_to_ebcdic(u8 *to, const char *from, size_t length)
 	}
 	return used;
 }
+
+void ebcdic_to_utf8(char *to, const u8 *from, size_t length)
+{
+	static char table[256];
+	size_t i;
+
+	if (!table[0x40]) {
+		for (i = 0; i < sizeof(table); i++)
+			table[i] = ' ';
+		for (i = 0; i < sizeof(ascii_to_ebcdic); i++)
+			table[ascii_to_ebcdic[i]] = (char)(' ' + i);
+	}
+	for (i = 0; i < length; i++)
+		to[i] = table[from[i]];
+}

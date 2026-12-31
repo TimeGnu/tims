@@ -41,6 +41,9 @@ enum io_result io_enable(u32 subchannel);
 /* Run a channel program and wait for it, without using interrupts. */
 enum io_result io_run(u32 subchannel, struct ccw *program);
 
+/* The same, giving up after a limit in time-of-day clock units */
+enum io_result io_run_for(u32 subchannel, struct ccw *program, u64 limit);
+
 /*
  * Run a channel program while other tasks use the CPU. Only one task at
  * a time may use a subchannel; the caller sees to that.

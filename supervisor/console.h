@@ -8,6 +8,9 @@
 /* Find the operator console. Stops the system if there is none. */
 void console_init(void);
 
+/* Pass what the operator types to console_terminal from now on. */
+void console_accept_input(void);
+
 /* The console's device number. */
 u16 console_device(void);
 

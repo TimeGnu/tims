@@ -1,0 +1,71 @@
+* LANGUAGE - TEST EXEC ITSELF
+PARM FIRST REST
+SET BAD = 0
+IF &FIRST <> one THEN SET BAD = &BAD + 1
+IF &REST <> 'two  three' THEN SET BAD = &BAD + 1
+
+* Branches, with and without blocks, taken and not
+IF 1 = 2 THEN SET BAD = &BAD + 1
+ELSE IF 2 = 2 THEN SET X = good
+ELSE SET BAD = &BAD + 1
+IF &X <> GOOD THEN SET BAD = &BAD + 1
+IF 10 > 9 AND abc < abd THEN DO
+  IF 1 >= 2 THEN DO
+    SET BAD = &BAD + 1
+    DO I = 1 TO 3
+      EXIT 99
+    END
+  END
+  ELSE DO
+    SET Y = 1
+  END
+END
+ELSE DO
+  SET BAD = &BAD + 1
+END
+IF &Y <> 1 THEN SET BAD = &BAD + 1
+
+* Loops inside loops
+SET SUM = 0
+DO I = 1 TO 4
+  DO J = &I TO 4
+    IF &J = 3 THEN SET SUM = &SUM + 10
+    ELSE SET SUM = &SUM + 1
+  END
+END
+IF &SUM <> 37 THEN SET BAD = &BAD + 1
+DO I = 5 TO 1
+  EXIT 98
+END
+SET N = 1
+DO WHILE &N < 100
+  SET N = &N * 2
+END
+IF &N <> 128 THEN SET BAD = &BAD + 1
+
+* Variables and quotes
+SET A = AB
+SET B = &(A)CD.&A
+IF &B <> ABCD.AB THEN SET BAD = &BAD + 1
+SET C = 'it''s  &A'
+IF &C <> 'it''s  AB' THEN SET BAD = &BAD + 1
+SET D = 7 - 2 * 3 / 5
+IF &D <> 3 THEN SET BAD = &BAD + 1
+SET E = R&&D
+IF &E <> R&&D THEN SET BAD = &BAD + 1
+SET F =
+IF &F = '' THEN SET F = empty
+IF &F <> empty THEN SET BAD = &BAD + 1
+
+* Errors
+ON ERROR CONTINUE
+TYPE NO.SUCH.DATASET
+IF &RC <> 8 THEN SET BAD = &BAD + 1
+VICTIM G
+IF &RC <> 5 THEN SET BAD = &BAD + 1
+VICTIM S0
+IF &RC <> 12 THEN SET BAD = &BAD + 1
+SAY LANGUAGE ended with &BAD failures
+ON ERROR STOP
+TYPE NO.SUCH.DATASET
+SAY this must not appear

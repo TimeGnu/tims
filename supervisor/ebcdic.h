@@ -12,4 +12,7 @@
  */
 size_t utf8_to_ebcdic(u8 *to, const char *from, size_t length);
 
+/* Convert typed EBCDIC to UTF-8, byte for byte. */
+void ebcdic_to_utf8(char *to, const u8 *from, size_t length);
+
 #endif

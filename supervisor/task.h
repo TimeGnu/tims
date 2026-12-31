@@ -3,6 +3,7 @@
 #ifndef TIMS_TASK_H
 #define TIMS_TASK_H
 
+#include <tims/dataset.h>
 #include <tims/svc.h>
 
 #include "interrupt.h"
@@ -10,6 +11,7 @@
 
 #define NAME_MAX	8
 #define PARAMETER_MAX	256
+#define ASSIGNED_MAX	16
 
 enum session_kind { SESSION_SERVICE, SESSION_INTERACTIVE, SESSION_BATCH };
 
@@ -21,6 +23,12 @@ struct session {
 	enum session_kind kind;
 	struct space space;
 	struct task *root;
+	struct terminal *terminal;
+	u64 started, cpu;
+	struct {			/* logical names; empty if unused */
+		char name[NAME_MAX + 1];
+		char dataset[FULL_NAME_SIZE];
+	} assigned[ASSIGNED_MAX];
 	u32 completion;
 };
 
@@ -34,6 +42,7 @@ struct task {
 	struct task *next;		/* in a ready queue */
 	int level, best_level, worst_level;
 	u8 key;
+	bool user_list;			/* may reach SYSTEM.USERS now */
 
 	u64 kernel_stack, kernel_sp;
 	u64 fp[16];
@@ -90,10 +99,16 @@ int task_attach(struct session *session, struct task *parent,
 		const char *program, const char *parameter, u8 key,
 		u64 end_ecb);
 
-/* Start a session running a program. NULL if it cannot be done. */
+/*
+ * Start a session running a program. The terminal may be NULL. Returns
+ * NULL if it cannot be done.
+ */
 struct session *session_start(const char *name, enum session_kind kind,
 			      const char *program, const char *parameter,
-			      u8 key);
+			      u8 key, struct terminal *terminal);
+
+/* Describe the nth session; false if there is none. */
+bool session_describe(u64 n, struct session_info *info);
 
 /* Wait for a session to finish and free it. */
 u32 session_finish(struct session *session);
@@ -103,6 +118,9 @@ void task_leaving(struct interrupt_frame *frame);
 void task_switched(void);
 void switch_context(u64 *old_sp, u64 new_sp);
 void task_first_run(void);
+
+/* End all sessions and stop; main.c */
+void supervisor_shut_down(void);
 
 /* Supervisor calls; svc.c */
 void svc_dispatch(struct interrupt_frame *frame, u16 number);
