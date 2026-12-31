@@ -9,6 +9,7 @@
  */
 #include "task.h"
 #include "clock.h"
+#include "dataset.h"
 #include "loader.h"
 #include "lowcore.h"
 #include "storage.h"
@@ -47,6 +48,7 @@ static void set_slice(u64 units)
 void task_init(void)
 {
 	supervisor_task.state = TASK_RUNNING;
+	supervisor_task.id = -1;	/* never the ID of a real task */
 	set_slice(NO_SLICE);
 }
 
@@ -156,6 +158,26 @@ void task_wake(struct task *task)
 	make_ready(task);
 }
 
+void lock_get(struct lock *lock)
+{
+	while (lock->owner) {
+		current->wants = lock;
+		task_block();
+	}
+	current->wants = NULL;
+	lock->owner = current;
+}
+
+void lock_put(struct lock *lock)
+{
+	lock->owner = NULL;
+	if (supervisor_task.wants == lock)
+		task_wake(&supervisor_task);
+	for (int i = 1; i < TASKS_MAX; i++)
+		if (tasks[i].wants == lock)
+			task_wake(&tasks[i]);
+}
+
 void task_slice_over(void)
 {
 	set_slice(NO_SLICE);
@@ -208,6 +230,7 @@ void task_end(u32 completion)
 	while (task->children)
 		task_block();
 
+	dataset_task_ended(task, !(completion & ECB_ABENDED));
 	space_release_owner(&session->space, task->id);
 	if (task->parent) {
 		for (link = &task->parent->children; *link != task;
@@ -318,18 +341,20 @@ int task_attach(struct session *session, struct task *parent,
 	};
 	struct interrupt_frame *frame;
 	struct task *task = NULL;
-	const u8 *image;
-	u64 size, entry, stack, sp, length = strlen(parameter) + 1;
+	struct program image;
+	u64 entry, stack, sp, length = strlen(parameter) + 1;
 	int i, error;
 
-	if (!program_find(program, &image, &size))
-		return -E_NOT_FOUND;
+	error = program_get(program, &image);
+	if (error < 0)
+		return error;
 	for (i = 1; i < TASKS_MAX && !task; i++)
 		if (tasks[i].state == TASK_UNUSED)
 			task = &tasks[i];
-	if (!task)
+	if (!task) {
+		program_put(&image);
 		return -E_LIMIT;
-
+	}
 	memset(task, 0, sizeof(*task));
 	task->id = (int)(task - tasks);
 	task->session = session;
@@ -338,11 +363,14 @@ int task_attach(struct session *session, struct task *parent,
 	task->best_level = task->level = levels[session->kind][0];
 	task->worst_level = levels[session->kind][1];
 	task->kernel_stack = frames_get(KERNEL_STACK_FRAMES);
-	if (!task->kernel_stack)
+	if (!task->kernel_stack) {
+		program_put(&image);
 		return -E_LIMIT;
+	}
 
-	error = program_load(&session->space, image, size, key, task->id,
-			     &entry);
+	error = program_load(&session->space, image.image, image.size, key,
+			     task->id, &entry);
+	program_put(&image);
 	stack = space_reserve(&session->space, PROGRAM_STACK_SIZE, key,
 			      task->id);
 	sp = (stack + PROGRAM_STACK_SIZE - length) & ~7UL;
@@ -397,11 +425,12 @@ struct session *session_start(const char *name, enum session_kind kind,
 	session->kind = kind;
 	if (!space_create(&session->space, SESSION_FRAME_LIMIT))
 		return NULL;
+	session->in_use = true;
 	if (task_attach(session, NULL, program, parameter, key, 0) < 0) {
 		space_destroy(&session->space);
+		session->in_use = false;
 		return NULL;
 	}
-	session->in_use = true;
 	return session;
 }
 

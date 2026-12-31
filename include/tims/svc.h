@@ -17,6 +17,20 @@
 #define SVC_GETMAIN	8	/* (size) -> address */
 #define SVC_FREEMAIN	9	/* (address) */
 #define SVC_TPUT	10	/* (text, length) */
+#define SVC_OPEN	11	/* (struct open_request) -> number */
+#define SVC_CLOSE	12	/* (number, keep) */
+#define SVC_GET		13	/* (number, buffer, size) -> length */
+#define SVC_PUT		14	/* (number, buffer, length) */
+#define SVC_INFO	15	/* (name, struct dataset_info) */
+#define SVC_NEXT	16	/* (after name, struct dataset_info) */
+#define SVC_DELETE	17	/* (name) */
+#define SVC_RENAME	18	/* (old name, new name) */
+
+/* Privileges */
+#define PRIVILEGE_OPERATOR	1	/* manage the running system */
+#define PRIVILEGE_USERADM	2	/* manage users */
+#define PRIVILEGE_STORAGE	4	/* change SYSTEM datasets */
+#define PRIVILEGE_AUDIT		8	/* read security records */
 
 /* Errors */
 #define E_ARGUMENT	1	/* an argument makes no sense */
@@ -24,6 +38,14 @@
 #define E_NOT_FOUND	3
 #define E_LIMIT		4	/* a quota or table is full */
 #define E_NOT_PROGRAM	5
+#define E_NAME		6	/* not a valid name */
+#define E_BUSY		7	/* in use by someone else */
+#define E_EXISTS	8
+#define E_END		9	/* no more records */
+#define E_SPACE		10	/* the disk is full */
+#define E_IO		11	/* the device reported an error */
+#define E_ACCESS	12	/* not allowed */
+#define E_WAIT		13	/* nothing yet; the ECB will be posted */
 
 /*
  * An event control block is a 32-bit word: a posted bit and a completion

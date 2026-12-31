@@ -4,8 +4,9 @@ TIMS, the Time-sharing Interactive Multi-user System, is a new operating
 system for 64-bit z/Architecture. It runs in the Hercules emulator and is
 meant to feel like a classic mainframe.
 
-**Status:** milestone 4 of 14. TIMS runs programs in protected sessions and
-shares the CPU between them. It has no file system or logon yet.
+**Status:** milestone 5 of 14. TIMS runs programs in protected sessions,
+shares the CPU between them and keeps datasets on disk. It has no logon
+or commands yet.
 
 ## Building
 
@@ -55,6 +56,7 @@ When TIMS stops, the last digits of the disabled wait PSW say why.
 | E05  | Unexpected program check                    |
 | E06  | The hardware reported a fault               |
 | E07  | An interrupt that nothing asked for         |
+| E08  | The system volume cannot be used            |
 
 For E05 to E07, the console also shows the PSW, registers and call
 chain. To turn an address into a source line, use:
@@ -69,7 +71,7 @@ chain. To turn an address into a source line, use:
 | `include/`    | Interface between programs and the supervisor  |
 | `lib/`        | Library linked into every program              |
 | `programs/`   | Programs                                       |
-| `tools/`      | `mkdisk.py`, which builds the boot disk        |
+| `tools/`      | `mkdisk.py`, which builds and checks volumes   |
 | `conf/`       | Hercules configuration                         |
 | `tests/`      | Boot tests                                     |
 

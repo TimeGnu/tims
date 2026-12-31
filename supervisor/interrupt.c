@@ -4,6 +4,7 @@
 #include "clock.h"
 #include "console.h"
 #include "failure.h"
+#include "io.h"
 #include "lowcore.h"
 #include "storage.h"
 #include "task.h"
@@ -51,7 +52,7 @@ void interrupt_init(void)
 	};
 	u64 cr0 = CR0_CLOCK_COMPARATOR | CR0_KEY | CR0_CPU_TIMER |
 		  CR0_SERVICE | CR0_ALL_FLOATING_POINT;
-	u64 zero = 0;
+	u64 cr6 = 0xff000000, zero = 0;	/* all I/O interrupt classes */
 	int i;
 
 	for (i = 0; i < INTERRUPT_CLASSES; i++) {
@@ -59,6 +60,7 @@ void interrupt_init(void)
 		LOWCORE->new_psw[i].address = (u64)entries[i];
 	}
 	asm volatile("lctlg 0,0,%0" : : "Q" (cr0) : "memory");
+	asm volatile("lctlg 6,6,%0" : : "Q" (cr6) : "memory");
 	/* A zero key mask here means that no program can change its key. */
 	asm volatile("lctlg 3,3,%0" : : "Q" (zero) : "memory");
 }
@@ -189,6 +191,6 @@ void svc_interrupt(struct interrupt_frame *frame)
 
 void io_interrupt(struct interrupt_frame *frame)
 {
-	fail(frame, WAIT_UNEXPECTED, "unexpected I/O interrupt from %08x",
-	     (u64)LOWCORE->io_subchannel);
+	io_interrupt_from(LOWCORE->io_subchannel);
+	frame->psw.mask &= ~PSW_WAIT;
 }

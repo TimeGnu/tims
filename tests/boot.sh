@@ -84,7 +84,7 @@ order = bytes.fromhex("ae130012")
 assert data.count(order) == 1
 open(sys.argv[2], "wb").write(data.replace(order, bytes.fromhex("ae1300ff")))
 END
-"$PYTHON" tools/mkdisk.py "$work/nozarch.bin" "$work/nozarch.fba" > /dev/null
+"$PYTHON" tools/mkdisk.py build "$work/nozarch.fba" "$work/nozarch.bin" > /dev/null
 boot nozarch "$work/nozarch.fba" "$ipl" 's/^ARCHLVL.*/ARCHLVL ESA\/390/'
 expect "no z/Architecture: wait code E01" "disabled wait state .*80000E01"
 

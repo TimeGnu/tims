@@ -5,6 +5,7 @@
  * only through space_read() and space_write(), with the caller's key.
  */
 #include "console.h"
+#include "dataset.h"
 #include "storage.h"
 #include "task.h"
 
@@ -13,7 +14,7 @@
 static s64 svc_attach(u64 program, u64 parameter, u64 ecb)
 {
 	struct space *space = &current->session->space;
-	char name[NAME_MAX + 1], text[PARAMETER_MAX];
+	char name[FULL_NAME_SIZE], text[PARAMETER_MAX];
 	u32 zero = 0;
 
 	if (!space_read_string(space, name, program, sizeof(name),
@@ -72,6 +73,55 @@ static s64 svc_tput(u64 text, u64 length)
 	return 0;
 }
 
+/* Fetch a dataset name, which must fit in FULL_NAME_SIZE. */
+static bool get_name(char *name, u64 address)
+{
+	return space_read_string(&current->session->space, name, address,
+				 FULL_NAME_SIZE, current->key);
+}
+
+static s64 svc_open(u64 address)
+{
+	struct open_request request;
+
+	if (!space_read(&current->session->space, &request, address,
+			sizeof(request), current->key))
+		return -E_ADDRESS;
+	request.name[FULL_NAME_SIZE - 1] = '\0';
+	return dataset_open(&request);
+}
+
+static s64 svc_info(u64 name, u64 address, bool next)
+{
+	char full[FULL_NAME_SIZE];
+	struct dataset_info info;
+	int result;
+
+	if (!get_name(full, name))
+		return -E_ADDRESS;
+	result = next ? dataset_next(full, &info) : dataset_info(full, &info);
+	if (result == 0 &&
+	    !space_write(&current->session->space, address, &info,
+			 sizeof(info), current->key))
+		return -E_ADDRESS;
+	return result;
+}
+
+static s64 svc_delete(u64 name)
+{
+	char full[FULL_NAME_SIZE];
+
+	return get_name(full, name) ? dataset_delete(full) : -E_ADDRESS;
+}
+
+static s64 svc_rename(u64 from, u64 to)
+{
+	char old[FULL_NAME_SIZE], new[FULL_NAME_SIZE];
+
+	return get_name(old, from) && get_name(new, to)
+		? dataset_rename(old, new) : -E_ADDRESS;
+}
+
 static s64 svc_getmain(u64 size)
 {
 	u64 start = space_reserve(&current->session->space, size, current->key,
@@ -117,6 +167,30 @@ void svc_dispatch(struct interrupt_frame *frame, u16 number)
 		break;
 	case SVC_TPUT:
 		result = svc_tput(a, b);
+		break;
+	case SVC_OPEN:
+		result = svc_open(a);
+		break;
+	case SVC_CLOSE:
+		result = dataset_close((int)a, b != 0);
+		break;
+	case SVC_GET:
+		result = dataset_get((int)a, b, c);
+		break;
+	case SVC_PUT:
+		result = dataset_put((int)a, b, c);
+		break;
+	case SVC_INFO:
+		result = svc_info(a, b, false);
+		break;
+	case SVC_NEXT:
+		result = svc_info(a, b, true);
+		break;
+	case SVC_DELETE:
+		result = svc_delete(a);
+		break;
+	case SVC_RENAME:
+		result = svc_rename(a, b);
 		break;
 	default:
 		task_abend(0xf00 | (number & 0xff));	/* Fnn: invalid SVC */

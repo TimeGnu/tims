@@ -7,6 +7,7 @@
 #include "io.h"
 #include "storage.h"
 #include "task.h"
+#include "volume.h"
 
 void __attribute__((noreturn)) supervisor_main(u32 ipl_subchannel);
 
@@ -76,6 +77,16 @@ static void test_large(void)
 /* Check protection and time-sharing; also only for "make check" */
 static void test_sessions(void)
 {
+#ifdef TEST_DISK
+	struct session *d = session_start("DISKTEST", SESSION_INTERACTIVE,
+					  "DISKTEST", TEST_DISK, KEY_COMMAND);
+
+	if (d) {
+		d->privileges = PRIVILEGE_STORAGE;
+		console_line("Session ended with code %x",
+			     (u64)session_finish(d));
+	}
+#endif
 #ifdef TEST_SESSIONS
 	struct session *a, *b;
 	u64 before = storage_free_frames();
@@ -103,6 +114,7 @@ void supervisor_main(u32 ipl_subchannel)
 	check_clock();
 	show_time();
 	test_failures();
+	volume_init(ipl_subchannel);
 	console_line("TIMS is ready.");
 	test_large();
 	test_sessions();

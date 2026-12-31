@@ -8,6 +8,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <tims/dataset.h>
 #include <tims/svc.h>
 
 typedef volatile uint32_t ecb_t;
@@ -92,6 +93,49 @@ static inline long freemain(void *address)
 static inline long tput(const char *text, unsigned long length)
 {
 	return SVC(SVC_TPUT, text, length, 0);
+}
+
+/*
+ * Datasets. Opening returns a number for the other calls, or an error.
+ * Closing with keep false abandons output.
+ */
+int dataset_open(const char *name, int mode, int format, int record_length);
+
+static inline long dataset_close(long dataset, bool keep)
+{
+	return SVC(SVC_CLOSE, dataset, keep, 0);
+}
+
+/* Returns the record's full length, even if it was cut to fit size. */
+static inline long get_record(long dataset, void *buffer, size_t size)
+{
+	return SVC(SVC_GET, dataset, buffer, size);
+}
+
+static inline long put_record(long dataset, const void *buffer, size_t length)
+{
+	return SVC(SVC_PUT, dataset, buffer, length);
+}
+
+static inline long dataset_info(const char *name, struct dataset_info *info)
+{
+	return SVC(SVC_INFO, name, info, 0);
+}
+
+/* The next dataset, in order of name, that the caller may see */
+static inline long dataset_next(const char *after, struct dataset_info *info)
+{
+	return SVC(SVC_NEXT, after, info, 0);
+}
+
+static inline long dataset_delete(const char *name)
+{
+	return SVC(SVC_DELETE, name, 0, 0);
+}
+
+static inline long dataset_rename(const char *from, const char *to)
+{
+	return SVC(SVC_RENAME, from, to, 0);
 }
 
 /* lib/ */

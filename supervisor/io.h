@@ -41,4 +41,16 @@ enum io_result io_enable(u32 subchannel);
 /* Run a channel program and wait for it, without using interrupts. */
 enum io_result io_run(u32 subchannel, struct ccw *program);
 
+/*
+ * Run a channel program while other tasks use the CPU. Only one task at
+ * a time may use a subchannel; the caller sees to that.
+ */
+enum io_result io_wait(u32 subchannel, struct ccw *program);
+
+/* Have a function called when a device asks for attention. */
+void io_on_attention(u32 subchannel, void (*handler)(void));
+
+/* Called at each I/O interrupt */
+void io_interrupt_from(u32 subchannel);
+
 #endif

@@ -16,6 +16,8 @@ enum session_kind { SESSION_SERVICE, SESSION_INTERACTIVE, SESSION_BATCH };
 struct session {
 	bool in_use, ended;
 	char name[NAME_MAX + 1];
+	char user[NAME_MAX + 1];	/* empty until someone logs on */
+	u32 privileges;
 	enum session_kind kind;
 	struct space space;
 	struct task *root;
@@ -40,6 +42,7 @@ struct task {
 	u64 ecbs[WAIT_LIST_MAX];	/* what WAIT is waiting for */
 	u64 ecb_count;
 	u64 end_ecb;			/* posted in our session at the end */
+	struct lock *wants;		/* lock we are waiting for */
 	bool dying;			/* told to end with this code */
 	u32 completion;
 };
@@ -64,6 +67,14 @@ void __attribute__((noreturn)) task_abend(u32 system_code);
 /* Tell a task to end, along with everything below it. */
 void task_kill(struct task *task, u32 completion);
 struct task *task_find(int id);
+
+/* A lock that waits. Release it before returning to a program. */
+struct lock {
+	struct task *owner;
+};
+
+void lock_get(struct lock *lock);
+void lock_put(struct lock *lock);
 
 /* Wait for one of the ECBs in the running task's list. */
 void task_wait_ecbs(void);

@@ -1,11 +1,12 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Copyright (C) 2026 The TIMS contributors */
 /*
- * Polled channel I/O. This is all that is needed to talk during startup;
- * interrupt-driven I/O will be built on top of the same structures.
+ * Channel I/O, in two styles. Polled I/O works at any time, even while
+ * reporting a failure. I/O with interrupts lets other tasks run.
  */
 #include "io.h"
 #include "cpu.h"
+#include "task.h"
 
 /* Subchannel information block */
 struct schib {
@@ -47,6 +48,7 @@ struct irb {
 #define IRB_SECONDARY		0x00000002U
 #define IRB_ALERT		0x00000010U
 
+#define DEVICE_ATTENTION	0x80
 #define DEVICE_ENDED		0x0c	/* channel end and device end */
 
 #define IO_TIME_LIMIT		(5 * TOD_SECOND)
@@ -72,6 +74,116 @@ SUBCHANNEL_OP(store_subchannel, "stsch", struct schib, "=Q")
 SUBCHANNEL_OP(modify_subchannel, "msch", struct schib, "+Q")
 SUBCHANNEL_OP(start_subchannel, "ssch", struct orb, "+Q")
 SUBCHANNEL_OP(test_subchannel, "tsch", struct irb, "=Q")
+
+/* Requests under way and attention handlers */
+#define SLOTS 64
+
+static struct {
+	u32 subchannel;
+	struct task *task;
+	enum io_result result;
+} requests[SLOTS];
+
+static struct {
+	u32 subchannel;
+	void (*handler)(void);
+	bool raised;
+} attentions[SLOTS];
+
+static void note_attention(u32 subchannel, const struct irb *irb)
+{
+	if (!(irb->device_status & DEVICE_ATTENTION))
+		return;
+	for (int i = 0; i < SLOTS; i++)
+		if (attentions[i].subchannel == subchannel)
+			attentions[i].raised = true;
+}
+
+/*
+ * Handlers do I/O of their own, so call them only when no channel
+ * program is being polled.
+ */
+static void run_attentions(void)
+{
+	static bool running;
+
+	if (running)
+		return;
+	running = true;
+	for (int i = 0; i < SLOTS; i++)
+		while (attentions[i].raised) {
+			attentions[i].raised = false;
+			attentions[i].handler();
+		}
+	running = false;
+}
+
+void io_on_attention(u32 subchannel, void (*handler)(void))
+{
+	for (int i = 0; i < SLOTS; i++)
+		if (!attentions[i].subchannel) {
+			attentions[i].subchannel = subchannel;
+			attentions[i].handler = handler;
+			return;
+		}
+}
+
+static enum io_result judge(const struct irb *irb)
+{
+	if (irb->control & IRB_DEFERRED_CC)
+		return IO_NOT_OPERATIONAL;
+	if ((irb->device_status & ~DEVICE_ATTENTION) != DEVICE_ENDED ||
+	    irb->channel_status != 0)
+		return IO_ERROR;
+	return IO_OK;
+}
+
+void io_interrupt_from(u32 subchannel)
+{
+	struct irb irb;
+
+	if (test_subchannel(subchannel, &irb) != 0)
+		return;
+	note_attention(subchannel, &irb);
+	if (irb.control & IRB_START_FUNCTION &&
+	    irb.control & (IRB_SECONDARY | IRB_ALERT))
+		for (int i = 0; i < SLOTS; i++)
+			if (requests[i].subchannel == subchannel) {
+				requests[i].result = judge(&irb);
+				requests[i].subchannel = 0;
+				task_wake(requests[i].task);
+			}
+	run_attentions();
+}
+
+enum io_result io_wait(u32 subchannel, struct ccw *program)
+{
+	struct orb orb = {
+		.flags = ORB_FORMAT_1 | ORB_ALL_PATHS,
+		.program = (u32)(uintptr_t)program,
+	};
+	struct irb irb;
+	int cc, slot;
+
+	for (slot = 0; requests[slot].task; slot++)
+		if (slot == SLOTS - 1)
+			return IO_ERROR;
+	requests[slot].task = current;
+	requests[slot].subchannel = subchannel;
+	while ((cc = start_subchannel(subchannel, &orb)) != 0) {
+		if (cc == 3) {
+			requests[slot].subchannel = 0;
+			requests[slot].task = NULL;
+			return IO_NOT_OPERATIONAL;
+		}
+		if (test_subchannel(subchannel, &irb) == 0)
+			note_attention(subchannel, &irb);
+	}
+	while (requests[slot].subchannel)
+		task_block();
+	requests[slot].task = NULL;
+	return requests[slot].result;
+}
 
 bool io_probe(u32 subchannel, bool *valid, u16 *device)
 {
@@ -123,7 +235,8 @@ enum io_result io_run(u32 subchannel, struct ccw *program)
 	while ((cc = start_subchannel(subchannel, &orb)) != 0) {
 		if (cc == 3)
 			return IO_NOT_OPERATIONAL;
-		test_subchannel(subchannel, &irb);
+		if (test_subchannel(subchannel, &irb) == 0)
+			note_attention(subchannel, &irb);
 		if (tod_clock() - start > IO_TIME_LIMIT)
 			return IO_TIMEOUT;
 	}
@@ -136,15 +249,12 @@ enum io_result io_run(u32 subchannel, struct ccw *program)
 			return IO_NOT_OPERATIONAL;
 		if (cc != 0)
 			continue;
+		note_attention(subchannel, &irb);
 		if (!(irb.control & IRB_START_FUNCTION))
 			continue;	/* unsolicited, such as attention */
-		if (irb.control & IRB_DEFERRED_CC)
-			return IO_NOT_OPERATIONAL;
-		if (irb.control & (IRB_SECONDARY | IRB_ALERT))
+		if (irb.control & (IRB_DEFERRED_CC | IRB_SECONDARY | IRB_ALERT))
 			break;
 	}
-
-	if (irb.device_status != DEVICE_ENDED || irb.channel_status != 0)
-		return IO_ERROR;
-	return IO_OK;
+	run_attentions();
+	return judge(&irb);
 }

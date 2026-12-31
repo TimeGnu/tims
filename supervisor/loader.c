@@ -6,6 +6,7 @@
  */
 #include <tims/svc.h>
 
+#include "dataset.h"
 #include "loader.h"
 #include "storage.h"
 
@@ -49,18 +50,33 @@ struct builtin {
 
 extern const struct builtin builtin_programs[];
 
-bool program_find(const char *name, const u8 **image, u64 *size)
+int program_get(const char *name, struct program *program)
 {
+	char full[FULL_NAME_SIZE] = "SYSTEM.PROGRAMS(";
 	const struct builtin *b;
+	u64 length = strlen(name);
 
+	memset(program, 0, sizeof(*program));
 	for (b = builtin_programs; b->image; b++)
-		if (strlen(b->name) == strlen(name) &&
-		    memcmp(b->name, name, strlen(name)) == 0) {
-			*image = b->image;
-			*size = b->size;
-			return true;
+		if (strlen(b->name) == length &&
+		    memcmp(b->name, name, length) == 0) {
+			program->image = b->image;
+			program->size = b->size;
+			return 0;
 		}
-	return false;
+	if (length <= MEMBER_NAME_MAX) {	/* a plain program name */
+		memcpy(full + 16, name, length);
+		full[16 + length] = ')';
+		name = full;
+	}
+	return dataset_read_all(name, (u64 *)&program->image,
+				&program->frames, &program->size);
+}
+
+void program_put(struct program *program)
+{
+	if (program->frames)
+		frames_put((u64)program->image, program->frames);
 }
 
 static bool inside(u64 offset, u64 length, u64 size)

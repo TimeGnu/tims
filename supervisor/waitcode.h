@@ -16,5 +16,6 @@
 #define WAIT_PROGRAM_CHECK	0xe05	/* unexpected program check */
 #define WAIT_MACHINE_CHECK	0xe06	/* the hardware reported a fault */
 #define WAIT_UNEXPECTED		0xe07	/* interrupt nobody asked for */
+#define WAIT_NO_VOLUME		0xe08	/* the system disk is not usable */
 
 #endif
