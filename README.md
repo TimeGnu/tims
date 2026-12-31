@@ -18,7 +18,8 @@ for `s390x`. On Debian-based systems the last two are the packages
 
 This creates `disk/tims.fba`, a bootable disk. Building again upgrades
 TIMS on that disk and keeps your own datasets, and `make clean` leaves it
-alone. Shut TIMS down before you build. For a fresh start, delete the
+alone. To bring your datasets to a new version, copy your old
+`disk/tims.fba` into its folder and run `make` there. Shut TIMS down before you build. For a fresh start, delete the
 file.
 
 ## Running

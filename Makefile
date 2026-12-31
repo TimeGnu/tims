@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 The TIMS contributors
 
-VERSION  := 0.10.1
+VERSION  := 0.10.2
 CROSS    ?= s390x-linux-gnu-
 HERCULES ?= hercules
 PYTHON   ?= python3
@@ -79,8 +79,10 @@ SYSTEM := "SYSTEM.PROGRAMS(COMMAND)=$(P)/command" \
 	--text SYSTEM.HELP=system/help.txt "SYSTEM.EXEC(DEMO)=system/demo.exec"
 
 # The disk you work with. It keeps your own datasets when it is rebuilt.
-disk/tims.fba: $(B)/supervisor.bin $(PROGRAMS) $(wildcard system/*) \
-		tools/mkdisk.py
+# This is done every time: a disk that you have just copied here from an
+# older version looks newer than everything else.
+.PHONY: disk/tims.fba
+disk/tims.fba: $(B)/supervisor.bin $(PROGRAMS)
 	@mkdir -p $(@D)
 	$(PYTHON) tools/mkdisk.py build $@ $< $(SYSTEM)
 
@@ -139,10 +141,11 @@ $(P)/%: $(P)/%.o $(LIBRARY)
 	$(CC) $(PROGRAM_LDFLAGS) -o $@ $^ -lgcc
 
 # Starts Hercules; type "ipl 0200" at its prompt.
-run: all
+run:
+	@test -f disk/tims.fba || $(MAKE) all
 	$(HERCULES) -f conf/tims.cnf
 
-check: all test-disk
+check: test-disk
 	$(MAKE) B=build/fault EXTRA_CFLAGS=-DTEST_FAULT test-disk
 	$(MAKE) B=build/svc EXTRA_CFLAGS=-DTEST_SVC test-disk
 	$(MAKE) B=build/machine EXTRA_CFLAGS=-DTEST_MACHINE test-disk

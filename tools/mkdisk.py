@@ -18,6 +18,7 @@ first 24 bytes of the disk and carries on with the CCWs it finds there,
 which load the supervisor straight into storage.
 """
 import argparse
+import glob
 import os
 import struct
 import sys
@@ -284,7 +285,24 @@ def write_volume(path, supervisor, datasets, blocks, name):
     return blocks - following
 
 
+def users_of(path):
+    """Processes that have a file open, as far as we may see."""
+    path = os.path.realpath(path)
+    found = []
+    for link in glob.glob("/proc/[0-9]*/fd/*"):
+        try:
+            if os.readlink(link) == path:
+                found.append(link.split("/")[2])
+        except OSError:
+            pass
+    return sorted(set(found))
+
+
 def build(args):
+    if users_of(args.image):
+        raise DiskError(f"{args.image} is in use by process "
+                        f"{', '.join(users_of(args.image))}. Shut TIMS down "
+                        "and leave Hercules first")
     datasets = {}
     blocks = args.megabytes << 20 >> 12
     if os.path.exists(args.image) and not args.fresh:
