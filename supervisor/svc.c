@@ -6,6 +6,7 @@
  */
 #include "console.h"
 #include "dataset.h"
+#include "display.h"
 #include "storage.h"
 #include "terminal.h"
 #include "task.h"
@@ -62,17 +63,15 @@ static s64 svc_wait(u64 list, u64 count)
 
 static s64 svc_tput(u64 text, u64 length)
 {
-	char line[TPUT_MAX + 1];
+	char line[TPUT_MAX];
 
 	if (length > TPUT_MAX)
 		return -E_ARGUMENT;
 	if (!space_read(&current->session->space, line, text, length,
 			current->key))
 		return -E_ADDRESS;
-	line[length] = '\0';
-	if (!current->session->terminal)
-		return 0;
-	console_line("%s", line);
+	if (current->session->terminal)
+		terminal_put(current->session->terminal, line, length);
 	return 0;
 }
 
@@ -187,6 +186,8 @@ static s64 svc_logon(u64 user, u64 privileges)
 	if (!space_read_string(&s->space, name, user, sizeof(name),
 			       current->key))
 		return -E_ADDRESS;
+	if (session_user_active(name))
+		return -E_BUSY;
 	memcpy(s->user, name, sizeof(name));
 	memcpy(s->name, name, sizeof(name));
 	s->privileges = (u32)privileges;
@@ -299,6 +300,25 @@ void svc_dispatch(struct interrupt_frame *frame, u16 number)
 			supervisor_shut_down();
 			result = 0;
 		}
+		break;
+	case SVC_TMODE:
+		result = 0;
+		if (session->terminal)
+			session->terminal->mode = (u8)a;
+		break;
+	case SVC_SCREENPUT:
+		result = session->terminal
+			? display_program_put(session->terminal, a, b, c != 0)
+			: -E_ARGUMENT;
+		break;
+	case SVC_SCREENGET:
+		result = session->terminal
+			? display_program_get(session->terminal, a, b, c)
+			: -E_ARGUMENT;
+		break;
+	case SVC_SCREENEND:
+		result = 0;
+		terminal_task_ended(session->terminal, current->id);
 		break;
 	case SVC_USERLIST:
 		result = current->key < KEY_PROGRAM ? 0 : -E_ACCESS;

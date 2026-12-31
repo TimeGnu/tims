@@ -8,6 +8,7 @@
 #include "lowcore.h"
 #include "storage.h"
 #include "task.h"
+#include "terminal.h"
 #include "waitcode.h"
 
 #define EXTERNAL_KEY			0x0040
@@ -110,12 +111,18 @@ void restart_interrupt(struct interrupt_frame *frame)
 
 void external_interrupt(struct interrupt_frame *frame)
 {
+	static u64 next_check;
 	u16 code = LOWCORE->external_code;
 
 	switch (code) {
 	case EXTERNAL_CLOCK_COMPARATOR:
 		clock_interrupt();
 		timer_check();
+		/* Several ticks may be counted at once: do not test for one. */
+		if (clock_ticks() >= next_check) {
+			next_check = clock_ticks() + 2 * TICKS_PER_SECOND;
+			terminal_check();
+		}
 		break;
 	case EXTERNAL_CPU_TIMER:
 		task_slice_over();

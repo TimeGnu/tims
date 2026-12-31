@@ -6,6 +6,7 @@
  */
 #include "io.h"
 #include "cpu.h"
+#include "storage.h"
 #include "task.h"
 
 /* Subchannel information block */
@@ -48,7 +49,6 @@ struct irb {
 #define IRB_SECONDARY		0x00000002U
 #define IRB_ALERT		0x00000010U
 
-#define DEVICE_ATTENTION	0x80
 #define DEVICE_ENDED		0x0c	/* channel end and device end */
 
 
@@ -78,24 +78,32 @@ SUBCHANNEL_OP(test_subchannel, "tsch", struct irb, "=Q")
 #define SLOTS 64
 
 static struct {
-	u32 subchannel;
-	struct task *task;
-	enum io_result result;
+	u32 subchannel;			/* 0 if unused */
+	io_done *done;
+	void *context;
 } requests[SLOTS];
 
 static struct {
 	u32 subchannel;
-	void (*handler)(void);
-	bool raised;
+	io_attention *handler;
+	void *context;
+	u8 status;			/* not yet handed over */
 } attentions[SLOTS];
 
-static void note_attention(u32 subchannel, const struct irb *irb)
+static void note_status(u32 subchannel, u8 status)
 {
-	if (!(irb->device_status & DEVICE_ATTENTION))
-		return;
 	for (int i = 0; i < SLOTS; i++)
 		if (attentions[i].subchannel == subchannel)
-			attentions[i].raised = true;
+			attentions[i].status |= status;
+}
+
+/* Status that came while we were busy with something else */
+static void note_attention(u32 subchannel, const struct irb *irb)
+{
+	if (!(irb->control & IRB_START_FUNCTION))
+		note_status(subchannel, irb->device_status);
+	else if (irb->device_status & DEVICE_ATTENTION)
+		note_status(subchannel, DEVICE_ATTENTION);
 }
 
 /*
@@ -110,19 +118,22 @@ static void run_attentions(void)
 		return;
 	running = true;
 	for (int i = 0; i < SLOTS; i++)
-		while (attentions[i].raised) {
-			attentions[i].raised = false;
-			attentions[i].handler();
+		while (attentions[i].status) {
+			u8 status = attentions[i].status;
+
+			attentions[i].status = 0;
+			attentions[i].handler(attentions[i].context, status);
 		}
 	running = false;
 }
 
-void io_on_attention(u32 subchannel, void (*handler)(void))
+void io_on_attention(u32 subchannel, io_attention *handler, void *context)
 {
 	for (int i = 0; i < SLOTS; i++)
 		if (!attentions[i].subchannel) {
 			attentions[i].subchannel = subchannel;
 			attentions[i].handler = handler;
+			attentions[i].context = context;
 			return;
 		}
 }
@@ -148,45 +159,91 @@ void io_interrupt_from(u32 subchannel)
 	    irb.control & (IRB_SECONDARY | IRB_ALERT))
 		for (int i = 0; i < SLOTS; i++)
 			if (requests[i].subchannel == subchannel) {
-				requests[i].result = judge(&irb);
 				requests[i].subchannel = 0;
-				task_wake(requests[i].task);
+				requests[i].done(requests[i].context,
+						 judge(&irb), irb.residual);
 				expected = true;
+				break;
 			}
-	/* The end of something we gave up on also deserves attention. */
-	if (!expected && irb.device_status & DEVICE_ENDED)
-		irb.device_status |= DEVICE_ATTENTION;
-	note_attention(subchannel, &irb);
+	if (expected)
+		note_attention(subchannel, &irb);
+	else	/* including the end of something we gave up on */
+		note_status(subchannel, irb.device_status);
 	run_attentions();
 }
 
-enum io_result io_wait(u32 subchannel, struct ccw *program)
+enum io_result io_start(u32 subchannel, struct ccw *program, io_done *done,
+			void *context)
 {
 	struct orb orb = {
 		.flags = ORB_FORMAT_1 | ORB_ALL_PATHS,
 		.program = (u32)(uintptr_t)program,
 	};
 	struct irb irb;
+	u64 start = tod_clock();
 	int cc, slot;
 
-	for (slot = 0; requests[slot].task; slot++)
+	for (slot = 0; requests[slot].subchannel; slot++)
 		if (slot == SLOTS - 1)
 			return IO_ERROR;
-	requests[slot].task = current;
-	requests[slot].subchannel = subchannel;
 	while ((cc = start_subchannel(subchannel, &orb)) != 0) {
-		if (cc == 3) {
-			requests[slot].subchannel = 0;
-			requests[slot].task = NULL;
+		if (cc == 3)
 			return IO_NOT_OPERATIONAL;
-		}
+		if (tod_clock() - start > TOD_SECOND)
+			return IO_TIMEOUT;
 		if (test_subchannel(subchannel, &irb) == 0)
 			note_attention(subchannel, &irb);
 	}
-	while (requests[slot].subchannel)
+	requests[slot].subchannel = subchannel;
+	requests[slot].done = done;
+	requests[slot].context = context;
+	return IO_OK;
+}
+
+struct waiter {
+	struct task *task;
+	bool finished;
+	enum io_result result;
+};
+
+static void wake_waiter(void *context, enum io_result result, u16 residual)
+{
+	struct waiter *waiter = context;
+
+	(void)residual;
+	waiter->result = result;
+	waiter->finished = true;
+	task_wake(waiter->task);
+}
+
+enum io_result io_wait(u32 subchannel, struct ccw *program)
+{
+	struct waiter waiter = { .task = current };
+	enum io_result result = io_start(subchannel, program, wake_waiter,
+					 &waiter);
+
+	if (result != IO_OK)
+		return result;
+	while (!waiter.finished)
 		task_block();
-	requests[slot].task = NULL;
-	return requests[slot].result;
+	return waiter.result;
+}
+
+bool io_identify(u32 subchannel, u8 id[8])
+{
+	static u8 buffer[8] __attribute__((aligned(8)));
+	struct ccw sense_id = {
+		.command = CCW_SENSE_ID,
+		.flags = CCW_SUPPRESS_LENGTH,
+		.count = 7,
+		.address = (u32)(uintptr_t)buffer,
+	};
+
+	if (io_enable(subchannel) != IO_OK ||
+	    io_run(subchannel, &sense_id) != IO_OK || buffer[0] != 0xff)
+		return false;
+	memcpy(id, buffer, sizeof(buffer));
+	return true;
 }
 
 bool io_probe(u32 subchannel, bool *valid, u16 *device)

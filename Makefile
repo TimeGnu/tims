@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 The TIMS contributors
 
-VERSION  := 0.6
+VERSION  := 0.7
 CROSS    ?= s390x-linux-gnu-
 HERCULES ?= hercules
 PYTHON   ?= python3
@@ -30,7 +30,7 @@ PROGRAM_LDFLAGS := -nostdlib -static-pie -Wl,--build-id=none \
 
 OBJS := $(addprefix $(B)/,head.o entry.o main.o interrupt.o failure.o \
 	clock.o storage.o space.o task.o svc.o loader.o builtin.o io.o \
-	volume.o dataset.o terminal.o \
+	volume.o dataset.o terminal.o display.o \
 	console.o ebcdic.o)
 LIBRARY  := $(addprefix $(P)/lib/,start.o string.o format.o dataset.o text.o \
 	scrypt.o)
@@ -114,6 +114,7 @@ check: all test-disk
 	$(MAKE) B=build/churn EXTRA_CFLAGS=-DTEST_DISK='\"CHURN\"' test-disk
 	HERCULES="$(HERCULES)" PYTHON="$(PYTHON)" sh tests/disk.sh
 	HERCULES="$(HERCULES)" PYTHON="$(PYTHON)" sh tests/console.sh
+	HERCULES="$(HERCULES)" $(PYTHON) tests/terminals.py
 	HERCULES="$(HERCULES)" NM=$(CROSS)nm sh tests/boot.sh
 
 # Leaves your disk alone.

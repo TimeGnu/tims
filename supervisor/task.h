@@ -52,6 +52,7 @@ struct task {
 	u64 ecb_count;
 	u64 end_ecb;			/* posted in our session at the end */
 	struct lock *wants;		/* lock we are waiting for */
+	const void *waits_for;		/* see task_wait_for() */
 	bool dying;			/* told to end with this code */
 	u32 completion;
 };
@@ -76,6 +77,13 @@ void __attribute__((noreturn)) task_abend(u32 system_code);
 /* Tell a task to end, along with everything below it. */
 void task_kill(struct task *task, u32 completion);
 struct task *task_find(int id);
+
+/*
+ * Wait until task_wake_waiting() is called for the same thing, or until
+ * the task is told to end. Loop on both conditions.
+ */
+void task_wait_for(const void *thing);
+void task_wake_waiting(const void *thing);
 
 /* A lock that waits. Release it before returning to a program. */
 struct lock {
@@ -109,6 +117,9 @@ struct session *session_start(const char *name, enum session_kind kind,
 
 /* Describe the nth session; false if there is none. */
 bool session_describe(u64 n, struct session_info *info);
+
+/* Does this user have another interactive session? */
+bool session_user_active(const char *user);
 
 /* Wait for a session to finish and free it. */
 u32 session_finish(struct session *session);

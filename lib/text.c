@@ -44,6 +44,12 @@ long read_line(char *buffer, size_t size)
 	return length;
 }
 
+long read_password(char *buffer, size_t size)
+{
+	tmode(TMODE_HIDDEN);
+	return read_line(buffer, size);
+}
+
 static bool is_leap(unsigned long year)
 {
 	return (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;

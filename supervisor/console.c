@@ -22,20 +22,11 @@ static u16 console_number;
 
 static bool is_console(u32 subchannel)
 {
-	static u8 id[8] __attribute__((aligned(8)));
-	struct ccw sense_id = {
-		.command = CCW_SENSE_ID,
-		.flags = CCW_SUPPRESS_LENGTH,
-		.count = 7,
-		.address = (u32)(uintptr_t)id,
-	};
-	u16 type;
+	u8 id[8];
 
-	if (io_enable(subchannel) != IO_OK ||
-	    io_run(subchannel, &sense_id) != IO_OK)
-		return false;
-	type = (u16)(id[1] << 8 | id[2]);
-	return id[0] == 0xff && (type == 0x3215 || type == 0x1052);
+	return io_identify(subchannel, id) &&
+	       ((id[1] == 0x32 && id[2] == 0x15) ||
+		(id[1] == 0x10 && id[2] == 0x52));
 }
 
 void console_init(void)
@@ -62,7 +53,7 @@ u16 console_device(void)
 }
 
 /* The operator has typed a line. */
-static void console_attention(void)
+static void console_attention(void *context, u8 status)
 {
 	static u8 buffer[LINE_MAX + 1] __attribute__((aligned(8)));
 	static bool abandoned;
@@ -75,6 +66,8 @@ static void console_attention(void)
 	};
 	size_t length = LINE_MAX;
 
+	(void)context;
+	(void)status;
 	/*
 	 * For an empty line there is nothing to read, and the device waits
 	 * for the next one. So do not wait long; and if a read is given up,
@@ -97,7 +90,7 @@ static void console_attention(void)
 
 void console_accept_input(void)
 {
-	io_on_attention(console_subchannel, console_attention);
+	io_on_attention(console_subchannel, console_attention, NULL);
 }
 
 struct line {

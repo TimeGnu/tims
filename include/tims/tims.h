@@ -158,6 +158,12 @@ static inline long assigned(const char *logical, char *dataset)
 	return SVC(SVC_ASSIGNED, logical, dataset, 0);
 }
 
+/* How the next line is to be typed: TMODE_... */
+static inline long tmode(unsigned int mode)
+{
+	return SVC(SVC_TMODE, mode, 0, 0);
+}
+
 static inline long session_logon(const char *user, unsigned int privileges)
 {
 	return SVC(SVC_LOGON, user, privileges, 0);
@@ -212,6 +218,9 @@ bool parse_number(const char *s, long *value);
 
 /* Read one line from the terminal, waiting for it. */
 long read_line(char *buffer, size_t size);
+
+/* The same, without showing what is typed on terminals that can hide it */
+long read_password(char *buffer, size_t size);
 
 /* Write a clock value as 2026-12-31 17:05:09; needs 20 bytes. */
 void format_time(char *to, unsigned long clock);

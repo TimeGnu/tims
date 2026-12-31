@@ -27,6 +27,7 @@ int program(const char *parameter)
 			say("READY (%d)", code);
 		else
 			say("READY");
+		tmode(TMODE_COMMAND);
 		if (read_line(line, sizeof(line)) < 0)
 			break;
 		code = run_line(line);

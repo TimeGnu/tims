@@ -39,15 +39,15 @@ static int command_list(int count, char **word)
 		if (member != wanted || !matches(pattern, info.name))
 			continue;
 		if (found++ == 0)
-			say("%-36s %-8s %8s %8s  %s", "NAME", "FORMAT",
+			say("%-35s %-8s %8s %8s  %s", "NAME", "FORMAT",
 			    "RECORDS", "BYTES", "CHANGED");
 		format_time(changed, info.changed);
 		changed[16] = '\0';
 		if (info.format == FORMAT_LIBRARY)
-			say("%-36s %-8s %8s %8s  %s", info.name, "LIBRARY",
+			say("%-35s %-8s %8s %8s  %s", info.name, "LIBRARY",
 			    "", "", changed);
 		else
-			say("%-36s %-8s %8lu %8lu  %s", info.name,
+			say("%-35s %-8s %8lu %8lu  %s", info.name,
 			    formats[info.format <= 4 ? info.format : 0],
 			    info.records, info.size, changed);
 	}
@@ -230,12 +230,12 @@ static int command_status(int count, char **word)
 
 	(void)count;
 	(void)word;
-	say("%-8s %-8s %-11s %5s %8s %8s  %s", "SESSION", "USER", "KIND",
-	    "TASKS", "KB", "CPU SECS", "STARTED");
+	say("%-8s %-8s %-11s %4s %3s %7s %8s  %s", "SESSION", "USER",
+	    "KIND", "TERM", "TSK", "KB", "CPU SECS", "STARTED");
 	for (int i = 0; session_status(i, &info) == 0; i++) {
 		format_time(started, info.started);
-		say("%-8s %-8s %-11s %5u %8u %5lu.%02lu  %s", info.name,
-		    info.user, kinds[info.kind % 3], info.tasks,
+		say("%-8s %-8s %-11s %04x %3u %7u %5lu.%02lu  %s", info.name,
+		    info.user, kinds[info.kind % 3], info.terminal, info.tasks,
 		    info.pages * 4, info.cpu / CLOCK_SECOND,
 		    info.cpu / (CLOCK_SECOND / 100) % 100, started);
 	}
@@ -274,7 +274,7 @@ static const struct {
 	{ "ADDUSER", 2, command_adduser, "name [privilege ...]",
 	  "add a user" },
 	{ "ASSIGN", 2, command_assign, "logical [dataset]",
-	  "say which dataset a program's INPUT, OUTPUT ... means" },
+	  "connect INPUT, OUTPUT ... to a dataset" },
 	{ "COPY", 3, command_copy, "from to", "copy a dataset" },
 	{ "DELETE", 2, command_delete, "dataset", "delete a dataset" },
 	{ "DELUSER", 2, command_deluser, "name", "remove a user" },
@@ -312,7 +312,6 @@ static int command_help(int count, char **word)
 		say("%-32s %s", text, builtins[i].help);
 	}
 	if (count < 2) {
-		say(" ");
 		say("Anything else is looked for in your EXEC and PROGRAMS");
 		say("libraries, then in SYSTEM.EXEC and SYSTEM.PROGRAMS.");
 		say("Enter TYPE SYSTEM.HELP to read about EXEC scripts.");

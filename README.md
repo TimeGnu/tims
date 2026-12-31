@@ -4,9 +4,8 @@ TIMS, the Time-sharing Interactive Multi-user System, is a new operating
 system for 64-bit z/Architecture. It runs in the Hercules emulator and is
 meant to feel like a classic mainframe.
 
-**Status:** milestone 6 of 14. Users can log on at the operator console,
-keep datasets, run programs and write scripts. Only one person can use it
-at a time until 3270 terminals arrive in milestone 7.
+**Status:** milestone 7 of 14. Several users can log on at 3270
+terminals, keep datasets, run programs and write scripts.
 
 ## Building
 
@@ -41,11 +40,38 @@ asks you to choose a user name and password. Then try:
 
 After `/shutdown`, type `quit` to leave Hercules.
 
+### 3270 terminals
+
+This is the comfortable way to use TIMS. Connect any 3270 emulator, such
+as the free x3270 or c3270, to port 3270 on the machine that runs
+Hercules:
+
+    c3270 localhost:3270
+
+Up to 8 users can connect, or more if you add devices to
+`conf/tims.cnf`. The keys are:
+
+| Key         | Effect                                       |
+| ----------- | -------------------------------------------- |
+| Enter       | Give a command; show the next page           |
+| PF1         | Help                                         |
+| PF3         | Log off                                      |
+| PF7, PF8    | Scroll back and forward                      |
+| PF12        | Bring back the last command, to change it    |
+| PA1         | Stop the running program                     |
+| Clear       | Start with an empty screen                   |
+
+Closing the connection logs you off. Hercules listens on every network
+interface and nothing is encrypted, so do not leave the port open to
+networks you do not trust.
+
+### The console
+
 The console shows passwords as you type them, and Hercules writes what
 you type to its log if you keep one. Use a password that you use nowhere
 else.
 
-Two more Hercules commands act as keys on the operator's panel:
+Two Hercules commands act as keys on the operator's panel:
 
 | Command   | Effect                                                |
 | --------- | ----------------------------------------------------- |
@@ -57,8 +83,9 @@ Two more Hercules commands act as keys on the operator's panel:
     make check
 
 This boots TIMS under several configurations, including ones that must
-fail, types at its console, and kills it in the middle of disk writes.
-It takes a few minutes.
+fail, works at its console and at 3270 terminals, and kills it in the
+middle of disk writes. It takes a few minutes, and needs `s3270`, the
+scriptable terminal from the x3270 family.
 
 ## Wait codes
 

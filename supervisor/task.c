@@ -163,6 +163,20 @@ void task_wake(struct task *task)
 	make_ready(task);
 }
 
+void task_wait_for(const void *thing)
+{
+	current->waits_for = thing;
+	task_block();
+	current->waits_for = NULL;
+}
+
+void task_wake_waiting(const void *thing)
+{
+	for (int i = 1; i < TASKS_MAX; i++)
+		if (tasks[i].waits_for == thing)
+			task_wake(&tasks[i]);
+}
+
 void lock_get(struct lock *lock)
 {
 	while (lock->owner) {
@@ -216,7 +230,8 @@ void task_kill(struct task *task, u32 completion)
 		return;
 	task->dying = true;
 	task->completion = completion;
-	if (task->ecb_count > 0)	/* only WAIT can be cut short */
+	/* Only these two kinds of wait can be cut short. */
+	if (task->ecb_count > 0 || task->waits_for)
 		task_wake(task);
 }
 
@@ -235,6 +250,7 @@ void task_end(u32 completion)
 	while (task->children)
 		task_block();
 
+	terminal_task_ended(session->terminal, task->id);
 	dataset_task_ended(task, !(completion & ECB_ABENDED));
 	space_release_owner(&session->space, task->id);
 	if (task->parent) {
@@ -250,10 +266,8 @@ void task_end(u32 completion)
 		for (int i = 0; i < TIMERS_MAX; i++)
 			if (timers[i].session == session)
 				timers[i].session = NULL;
-		if (session->terminal) {
-			session->terminal->ecb = 0;
-			session->terminal->session = NULL;
-		}
+		if (session->terminal)
+			terminal_leave(session->terminal);
 		space_destroy(&session->space);
 		session->completion = completion;
 		session->ended = true;
@@ -434,14 +448,19 @@ struct session *session_start(const char *name, enum session_kind kind,
 	session->kind = kind;
 	session->started = tod_clock();
 	session->terminal = terminal;
-	if (terminal)
+	if (terminal) {
 		terminal->session = session;
+		terminal->mode = 0;
+		terminal->waiting = 0;
+	}
 	if (!space_create(&session->space, SESSION_FRAME_LIMIT))
 		return NULL;
 	session->in_use = true;
 	if (task_attach(session, NULL, program, parameter, key, 0) < 0) {
 		space_destroy(&session->space);
 		session->in_use = false;
+		if (terminal)
+			terminal->session = NULL;
 		return NULL;
 	}
 	return session;
@@ -453,6 +472,17 @@ u32 session_finish(struct session *session)
 		task_block();
 	session->in_use = false;
 	return session->completion;
+}
+
+bool session_user_active(const char *user)
+{
+	for (int i = 0; i < SESSIONS_MAX; i++)
+		if (sessions[i].in_use && !sessions[i].ended &&
+		    &sessions[i] != current->session &&
+		    sessions[i].kind == SESSION_INTERACTIVE &&
+		    memcmp(sessions[i].user, user, strlen(user) + 1) == 0)
+			return true;
+	return false;
 }
 
 bool session_describe(u64 n, struct session_info *info)
@@ -474,6 +504,7 @@ bool session_describe(u64 n, struct session_info *info)
 	info->pages = (u32)s->space.frames;
 	info->started = s->started;
 	info->cpu = s->cpu;
+	info->terminal = s->terminal ? s->terminal->device : 0;
 	for (i = 1; i < TASKS_MAX; i++)
 		if (tasks[i].state != TASK_UNUSED && tasks[i].session == s)
 			info->tasks++;

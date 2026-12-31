@@ -3,6 +3,7 @@
 #include "clock.h"
 #include "console.h"
 #include "cpu.h"
+#include "display.h"
 #include "interrupt.h"
 #include "io.h"
 #include "storage.h"
@@ -117,53 +118,103 @@ void supervisor_shut_down(void)
 	task_wake(&supervisor_task);
 }
 
-/* Keep a command session on the console until the system shuts down. */
-static void run_console(void)
+/* Has something happened to a terminal that is not dealt with yet? */
+static bool sessions_need_attention(void)
 {
-	struct session *session = NULL;
-	u64 failed_at[FAILURES_MAX] = { 0 };
-	int failures = 0, slot = 0;
+	struct terminal *t;
+
+	for (t = terminals; t < terminals + terminal_count; t++)
+		if (t->ended ||
+		    (t->connected && !t->session && !t->given_up))
+			return true;
+	return false;
+}
+
+static void session_failed(struct terminal *t, u32 code)
+{
+	console_line("The session on %04x failed, code %x", (u64)t->device,
+		     (u64)code);
+	/* Is this the last of too many failures in a short time? */
+	t->failure = (t->failure + 1) % FAILURES_MAX;
+	if (t->failed_at[t->failure] &&
+	    tod_clock() - t->failed_at[t->failure] < FAILURE_PERIOD) {
+		t->given_up = true;
+		console_line("It will not be started again");
+	}
+	t->failed_at[t->failure] = tod_clock();
+}
+
+static void start_session(struct terminal *t)
+{
+	static const char *const welcome[] = {
+		"TIMS " TIMS_VERSION,
+		"Time-sharing Interactive Multi-user System",
+		"Free software: GPL-3.0-or-later, with no warranty.",
+		"",
+	};
+	size_t i;
+
+	if (t->display) {
+		display_clear(t);
+		for (i = 0; i < sizeof(welcome) / sizeof(welcome[0]); i++)
+			display_append(t, welcome[i], strlen(welcome[i]));
+	}
+	if (!session_start(t->display ? "TERMINAL" : "CONSOLE",
+			   SESSION_INTERACTIVE, "COMMAND", "", KEY_COMMAND,
+			   t)) {
+		t->given_up = true;
+		console_line("COMMAND cannot be started on %04x",
+			     (u64)t->device);
+	}
+}
+
+/*
+ * Keep a command session on every connected terminal until the system
+ * shuts down. The session table and the terminals change only while this
+ * task waits, so it looks at everything again each time it wakes.
+ */
+static void run_sessions(void)
+{
+	struct terminal *t;
 	u32 code;
 
 #if defined(TEST_SESSIONS) || defined(TEST_DISK)
-	failures = FAILURES_MAX;	/* the tests have no users */
+	console_terminal.given_up = true;	/* the tests have no users */
 #endif
 	while (!shutting_down) {
 		if (interrupt_key_pressed())
 			show_time();
-		if (session && session->ended) {
-			code = session_finish(session);
-			session = NULL;
-			if (code & ECB_ABENDED) {
-				console_line("The console session failed, "
-					     "code %x", (u64)code);
-				/* The oldest of the last few failures */
-				slot = (slot + 1) % FAILURES_MAX;
-				if (failed_at[slot] &&
-				    tod_clock() - failed_at[slot] <
-				    FAILURE_PERIOD)
-					failures = FAILURES_MAX;
-				failed_at[slot] = tod_clock();
-				if (failures == FAILURES_MAX)
-					console_line("It will not be started "
-						     "again");
+		for (t = terminals; t < terminals + terminal_count; t++) {
+			if (t->ended) {
+				code = session_finish(t->ended);
+				t->ended = NULL;
+				/* 222: we ended it, as the user had gone */
+				if (code & ECB_ABENDED &&
+				    SYSTEM_CODE(code) != 0x222)
+					session_failed(t, code);
 			}
+			if (t->connected && !t->session && !t->given_up)
+				start_session(t);
+			/* It may have gone while the session was starting. */
+			if (!t->connected && t->session && t->session->root)
+				task_kill(t->session->root,
+					  ECB_ABENDED | 0x222U << 12);
 		}
-		if (!session && failures < FAILURES_MAX) {
-			session = session_start("CONSOLE", SESSION_INTERACTIVE,
-						"COMMAND", "", KEY_COMMAND,
-						&console_terminal);
-			if (!session) {
-				console_line("COMMAND cannot be started");
-				failures = FAILURES_MAX;
-			}
-		}
-		if (!session || !session->ended)
+		if (!sessions_need_attention() && !shutting_down)
 			task_block();
 	}
-	if (session) {
-		task_kill(session->root, ECB_ABENDED | 0x222U << 12);
-		session_finish(session);
+	for (t = terminals; t < terminals + terminal_count; t++) {
+		if (t->display && t->session)
+			display_append(t, "TIMS is shutting down", 21);
+		if (t->session && t->session->root)
+			task_kill(t->session->root,
+				  ECB_ABENDED | 0x222U << 12);
+	}
+	for (t = terminals; t < terminals + terminal_count; t++) {
+		while (t->session)
+			task_block();
+		if (t->ended)
+			session_finish(t->ended);
 	}
 }
 
@@ -182,7 +233,8 @@ void supervisor_main(u32 ipl_subchannel)
 	test_large();
 	test_sessions();
 	console_accept_input();
-	run_console();
+	terminal_init();
+	run_sessions();
 
 	console_line("TIMS has shut down. It is safe to stop the machine.");
 	stop(WAIT_NORMAL);

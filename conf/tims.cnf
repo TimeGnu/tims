@@ -12,5 +12,8 @@ OSTAILOR  QUIET
 # Operator console, shown in the Hercules window
 0009      3215-C
 
+# User terminals. Connect a 3270 emulator to port 3270 on this machine.
+0700.8    3270
+
 # System disk
 0200      9336   disk/tims.fba

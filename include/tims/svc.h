@@ -33,6 +33,10 @@
 #define SVC_CLOCK	24	/* () -> time-of-day clock */
 #define SVC_SHUTDOWN	25	/* (); operators only */
 #define SVC_USER	26	/* (buffer) -> privileges */
+#define SVC_TMODE	28	/* (TMODE_... for the next line read) */
+#define SVC_SCREENPUT	29	/* (3270 data, length, erase) */
+#define SVC_SCREENGET	30	/* (buffer, size, ecb) -> length */
+#define SVC_SCREENEND	31	/* (); back to line by line */
 #define SVC_USERLIST	27	/* (on); trusted only: reach SYSTEM.USERS */
 
 #ifndef __ASSEMBLER__
@@ -40,10 +44,14 @@ struct session_info {
 	char name[9], user[9];
 	unsigned char kind;		/* 0 service, 1 interactive, 2 batch */
 	unsigned char tasks;
+	unsigned short terminal;	/* device number */
 	unsigned int pages;		/* of 4 KB */
 	unsigned long started, cpu;	/* time-of-day clock units */
 };
 #endif
+
+#define TMODE_HIDDEN	1	/* do not show what is typed */
+#define TMODE_COMMAND	2	/* function keys give commands */
 
 /* Privileges */
 #define PRIVILEGE_OPERATOR	1	/* manage the running system */

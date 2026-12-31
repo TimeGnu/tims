@@ -31,8 +31,14 @@ void clock_init(void)
 
 void clock_interrupt(void)
 {
-	u64 late = tod_clock() - next_tick;
+	u64 late;
 
+	/* The comparator starts at zero, which is always in the past. */
+	if (!started) {
+		set_comparator(~0UL);
+		return;
+	}
+	late = tod_clock() - next_tick;
 	/* Count every tick, including any we were held up for. */
 	ticks += 1 + late / TICK;
 	next_tick += (1 + late / TICK) * TICK;

@@ -50,8 +50,24 @@ enum io_result io_run_for(u32 subchannel, struct ccw *program, u64 limit);
  */
 enum io_result io_wait(u32 subchannel, struct ccw *program);
 
-/* Have a function called when a device asks for attention. */
-void io_on_attention(u32 subchannel, void (*handler)(void));
+/*
+ * Start a channel program and have a function called when it is done.
+ * The function runs with interrupts masked and must not wait. If the
+ * result is not IO_OK, nothing was started and it will not be called.
+ */
+typedef void io_done(void *context, enum io_result result, u16 residual);
+enum io_result io_start(u32 subchannel, struct ccw *program, io_done *done,
+			void *context);
+
+/* Have a function called when a device presents status on its own. */
+#define DEVICE_ATTENTION	0x80
+#define DEVICE_END		0x04
+
+typedef void io_attention(void *context, u8 status);
+void io_on_attention(u32 subchannel, io_attention *handler, void *context);
+
+/* Ask a device what it is. Fills 7 bytes; false if it does not say. */
+bool io_identify(u32 subchannel, u8 id[8]);
 
 /* Called at each I/O interrupt */
 void io_interrupt_from(u32 subchannel);

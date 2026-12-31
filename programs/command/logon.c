@@ -209,14 +209,14 @@ static bool ask_new_password(char *password, size_t size)
 
 	for (;;) {
 		say("New password, at least %d characters:", PASSWORD_MIN);
-		if (read_line(password, size) <= 0)
+		if (read_password(password, size) <= 0)
 			return false;
 		if (strlen(password) < PASSWORD_MIN) {
 			say("That is too short");
 			continue;
 		}
 		say("The same again:");
-		if (read_line(again, sizeof(again)) < 0)
+		if (read_password(again, sizeof(again)) < 0)
 			return false;
 		if (strcmp(password, again) == 0)
 			return true;
@@ -274,7 +274,7 @@ bool logon(void)
 			continue;
 		name = word[count > 1 && strcmp(word[0], "LOGON") == 0];
 		say("Password:");
-		if (read_line(password, sizeof(password)) < 0)
+		if (read_password(password, sizeof(password)) < 0)
 			return false;
 		right = strlen(name) <= MEMBER_NAME_MAX &&
 			password_right(name, password, &profile);
@@ -282,7 +282,12 @@ bool logon(void)
 		if (right) {
 			memcpy(user, name, strlen(name) + 1);
 			privileges = profile.privileges;
-			return session_logon(user, privileges) == 0;
+			if (session_logon(user, privileges) == 0)
+				return true;
+			say("%s is already logged on at another terminal",
+			    user);
+			user[0] = '\0';
+			continue;
 		}
 		say("User name or password is wrong");
 	}
@@ -300,7 +305,7 @@ int command_password(int count, char **word)
 	(void)count;
 	(void)word;
 	say("Current password:");
-	if (read_line(password, sizeof(password)) < 0)
+	if (read_password(password, sizeof(password)) < 0)
 		return RC_ERROR;
 	right = password_right(user, password, &profile);
 	if (!right) {
