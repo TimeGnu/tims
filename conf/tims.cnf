@@ -19,8 +19,8 @@ OSTAILOR  QUIET
 0700.8    3270
 
 # Network link. To use it, take away the # below and see "Networking" in
-# README.md. The addresses are those of TIMS and of this machine.
-#0E20.2    CTCI   192.168.200.2 192.168.200.1
+# README.md, which tells how to create the interface tims0.
+#0E20.2    CTCI   tims0
 
 # System disk
 0200      9336   disk/tims.fba

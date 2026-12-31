@@ -1,7 +1,7 @@
 * How TIMS is connected to the network. After changing this, enter
-* RESTART NETWORK. The addresses must agree with the CTCI statement in
-* the Hercules configuration: ours comes first there, then the gateway,
-* which is the machine that runs Hercules.
+* RESTART NETWORK. ADDRESS is ours. GATEWAY is the other end of the link,
+* the machine that runs Hercules. "Networking" in README.md tells how the
+* two are set there.
 ADDRESS    192.168.200.2
 GATEWAY    192.168.200.1
 NAMESERVER 9.9.9.9

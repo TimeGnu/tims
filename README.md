@@ -93,14 +93,13 @@ TIMS reaches the network over a private link to the machine that runs
 Hercules, which passes its packets on. On GNU/Linux:
 
 1. In `conf/tims.cnf`, take away the `#` in front of `0E20.2 CTCI`.
-2. Let Hercules set up the link. Either run Hercules as root, or once give
-   its helper the right to:
+2. Create the link. Your user name goes into it, so that Hercules can use
+   it without being root:
 
-       sudo chown root:root /path/to/hercifc
-       sudo chmod 4750 /path/to/hercifc
+       sudo ip tuntap add dev tims0 mode tun user $USER
+       sudo ip addr add 192.168.200.1 peer 192.168.200.2 dev tims0
+       sudo ip link set tims0 up
 
-   and make sure that your user belongs to its group. `hercifc` is
-   installed beside `hercules`.
 3. Pass packets on to the internet. Put the name of your own network
    interface for `eth0`; `ip route` shows it after `dev`:
 
@@ -109,7 +108,13 @@ Hercules, which passes its packets on. On GNU/Linux:
        sudo iptables -A FORWARD -s 192.168.200.0/24 -j ACCEPT
        sudo iptables -A FORWARD -d 192.168.200.0/24 -m state --state RELATED,ESTABLISHED -j ACCEPT
 
-   These last until the next restart of the machine.
+Steps 2 and 3 last until the next restart of the machine. Hercules says
+"Permission denied" for `/dev/net/tun` if that is closed to ordinary
+users; on most systems it is not.
+
+Hercules can also create the link itself, with a helper that runs as root.
+That is not recommended: when an ordinary user starts Hercules 4.9.1, it
+fails about half of the time.
 
 Then, in TIMS:
 
@@ -118,8 +123,8 @@ Then, in TIMS:
     NET LOOKUP www.gnu.org
     CONNECT host port           talk to a server in lines of text
 
-If the addresses 192.168.200.x are in use on your network, change them in
-`conf/tims.cnf` and, with `EDIT SYSTEM.NETWORK`, in TIMS. It also names
+If the addresses 192.168.200.x are in use on your network, choose others
+in steps 2 and 3 and, with `EDIT SYSTEM.NETWORK`, in TIMS. It also names
 the name servers.
 
 Nothing is encrypted yet. Do not send passwords over these connections.

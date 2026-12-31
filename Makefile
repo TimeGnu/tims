@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 The TIMS contributors
 
-VERSION  := 0.10
+VERSION  := 0.10.1
 CROSS    ?= s390x-linux-gnu-
 HERCULES ?= hercules
 PYTHON   ?= python3

@@ -16,7 +16,7 @@ import tempfile
 import threading
 import time
 
-from tn3270 import Machine, Terminal
+from tn3270 import INTERFACE, Machine, Terminal
 
 TIMS, HOST = "192.168.200.2", "192.168.200.1"
 failed = 0
@@ -239,6 +239,8 @@ def main():
         if names:
             names.terminate()
         m.remove()
+        subprocess.run(["ip", "link", "del", INTERFACE], check=False,
+                       stderr=subprocess.DEVNULL)
         shutil.rmtree(folder, ignore_errors=True)
     sys.exit(failed)
 
