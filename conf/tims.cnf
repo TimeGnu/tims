@@ -1,0 +1,12 @@
+# TIMS development machine for SDL Hercules Hyperion 4.x
+ARCHLVL   z/Arch
+MAINSIZE  256
+NUMCPU    1
+CNSLPORT  3270
+CODEPAGE  819/1047
+
+# Operator console, shown in the Hercules window
+0009      3215-C
+
+# System disk
+0200      9336   build/tims.fba
