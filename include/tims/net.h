@@ -37,6 +37,16 @@ struct net_receive {
 long net_receive_start(long connection, struct net_receive *r);
 long net_receive_result(const struct net_receive *r);
 
+/* The same for sending, up to NET_DATA_MAX bytes */
+struct net_sending {
+	ecb_t ecb;
+	char request[MESSAGE_MAX];
+};
+
+long net_send_start(long connection, struct net_sending *s, const void *data,
+		    size_t length);
+long net_send_result(const struct net_sending *s);
+
 /* Any request that is only a line. Adds a zero to the reply. */
 long net_request(char *reply, size_t size, const char *request, ...)
 	__attribute__((format(printf, 3, 4)));

@@ -1,0 +1,16 @@
+* How TIMS exchanges mail with the internet. Each user sets up an account
+* of their own with MAIL SETUP. Changes count from the next time.
+*
+* HOST is the full name of this system on the internet. Without one, we
+* give our address, as RFC 5321 says.
+* HOST tims.example.org
+*
+* Minutes before we try again to send a message. RFC 5321 wants at least 30.
+RETRY   30
+* Days until we give up and tell the sender. It wants at least 4 or 5.
+GIVEUP  5
+* Minutes between collections. A provider may want us to come less often.
+COLLECT 10
+* The largest message that we collect, in KB. Longer ones stay there, and
+* the user gets only their headers.
+LARGEST 4096

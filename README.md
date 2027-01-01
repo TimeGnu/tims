@@ -136,6 +136,60 @@ everyone in it. PF1 shows the other commands and PF3 leaves. Each channel
 and each person who writes to you alone has a window; PF10 and PF11 go
 through them. The usual port is 6667; for another, write `IRC host:port`.
 
+### Internet mail
+
+Each user has an account of their own with a provider. In TIMS:
+
+    MAIL SETUP                  asks for your address, servers and password
+    MAIL CHECK                  send and collect now, and say how it went
+    MAIL someone@example.org    write a message
+    MAIL                        read what has come
+    MAIL QUEUE                  what has not been sent yet, and why
+    MAIL CANCEL n               take a message out of the queue
+    MAIL SAVE n part name       copy a file that came with message n
+
+TIMS sends by SMTP (RFC 5321 and 6409, port 587) and collects by POP3
+(RFC 1939, port 110), every ten minutes. If a server does not answer, it
+tries again for five days. `EDIT SYSTEM.MAIL` changes these times; then
+they count from the next round.
+
+Most providers want an encrypted connection, which TIMS cannot make yet.
+Until then, let a program such as stunnel on the machine that runs
+Hercules do it. For a provider whose servers are `smtp.example.org` and
+`pop.example.org`, this is its configuration:
+
+    client = yes
+    [smtp]
+    accept = 192.168.200.1:587
+    connect = smtp.example.org:465
+    verifyChain = yes
+    CApath = /etc/ssl/certs
+    checkHost = smtp.example.org
+    [pop3]
+    accept = 192.168.200.1:110
+    connect = pop.example.org:995
+    verifyChain = yes
+    CApath = /etc/ssl/certs
+    checkHost = pop.example.org
+
+Start it with `sudo stunnel file`. If the provider offers only port 587
+for sending, connect to that and add the line `protocol = smtp`.
+
+In MAIL SETUP, both servers are then `192.168.200.1`. Your password goes
+only as far as your own machine before it is encrypted, so you can allow
+it to be sent unencrypted. Many providers want a separate password for
+mail programs, and some accept none at all; those do not work.
+
+TIMS proves the password without sending it if the server can do that
+(APOP or CRAM-MD5). Otherwise it refuses, unless you have allowed it. The
+password is in `MAIL.ACCOUNT`, which only you can read in TIMS, but it is
+not encrypted there: whoever has the disk file has the password.
+
+Messages can contain anything that is text. Files can be received but not
+sent yet.
+
+### Encryption
+
 Nothing is encrypted yet. Do not send passwords over these connections.
 
 ## Testing
@@ -146,8 +200,8 @@ This boots TIMS under several configurations, including ones that must
 fail, works at its console and at 3270 terminals, and kills it in the
 middle of disk writes. It takes a few minutes, and needs `s3270`, the
 scriptable terminal from the x3270 family. The network tests also need
-root, `iproute2`, `dnsmasq`, `nginx`, `ngircd` and `inspircd`, and are
-skipped without. They do not use the internet.
+root, `iproute2`, `dnsmasq`, `nginx`, `ngircd`,
+`inspircd`, `postfix` and `dovecot-pop3d`, and are skipped without. They do not use the internet.
 
 ## Wait codes
 

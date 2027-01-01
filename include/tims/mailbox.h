@@ -12,6 +12,10 @@
  *     Subject: Lunch
  *     Date: Thu, 31 Dec 2026 12:00:00 +0000
  *
+ * A message from the internet is as it came, after a line that begins with
+ * "Received:". As those from users begin with "From:", nobody outside can
+ * pass for one of them.
+ *
  * To send one, put it in a dataset of yours without From and Date, and
  * ask the service MAIL to "SEND dataset". It adds them, so nobody can
  * write in another's name.
@@ -32,6 +36,50 @@ int mailbox_count(const char *user, bool only_new);
 
 /* The number of a message from its name, and whether it is new. */
 int mailbox_number(const char *name, bool *is_new);
+
+/*
+ * Put a message in a mailbox: open the dataset that it gives the name of,
+ * write and close it, and then store it under the next number. To write
+ * somewhere else first means that nobody sees half a message, and that two
+ * who deliver at once do not get the same number. Each has a letter.
+ */
+void mailbox_draft_name(const char *user, char writer, char *name);
+long mailbox_store(const char *user, char writer);
+
+/*
+ * Go through user.MAIL.QUEUE, like mailbox_next(). A message there is called
+ * Q and a number; one that is being changed begins with another letter.
+ */
+bool mail_queue_next(const char *user, char letter, char *name,
+		     struct dataset_info *info);
+long mail_queue_number(const char *name);
+
+/*
+ * A user's account with an internet provider, in user.MAIL.ACCOUNT. Nobody
+ * else can read that, but it is not encrypted on the disk.
+ */
+struct mail_account {
+	char address[256], name[64];
+	char smtp[128], pop3[128];	/* hosts; empty if there is none */
+	long smtp_port, pop3_port;
+	char user[128], password[128];	/* no password: none is needed */
+	bool clear;			/* may send it unencrypted */
+	bool keep;			/* leave messages on the server */
+};
+
+long mail_account_load(const char *user, struct mail_account *a);
+long mail_account_save(const char *user, const struct mail_account *a);
+
+/* What an operator has set in SYSTEM.MAIL */
+struct mail_options {
+	char host[128];			/* our name on the internet, if any */
+	long retry;			/* minutes before trying again */
+	long give_up;			/* days until we stop trying */
+	long collect;			/* minutes between collections */
+	long largest;			/* KB that we collect */
+};
+
+void mail_options_load(struct mail_options *o);
 
 /*
  * If a line is the header with this name, return what it says; otherwise

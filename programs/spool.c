@@ -135,7 +135,7 @@ static void start_jobs(void)
 		running += jobs[i].state == RUNNING;
 	while (running < SLOTS) {
 		struct job *next = NULL;
-		struct job_request request;
+		struct job_request request = { .program = NULL };
 
 		for (int i = 0; i < JOBS_MAX; i++)
 			if (jobs[i].state == WAITING &&

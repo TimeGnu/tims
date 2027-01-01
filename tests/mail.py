@@ -117,7 +117,7 @@ def main():
         s = b.run("mail send nobody Hello")
         check("unknown users", "NOBODY: there is no such user" in s, s)
         s = b.run("mail send bob@example.org Hello")
-        check("other systems must wait", "not possible yet" in s, s)
+        check("other systems need an account", "MAIL SETUP" in s, s)
 
         # Mail for someone who is not there, and to several at once.
         a.enter("logoff")

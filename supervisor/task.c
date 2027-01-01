@@ -532,12 +532,15 @@ bool session_describe(u64 n, struct session_info *info)
 	return true;
 }
 
-int job_start(const struct job_request *request, const char *parameter)
+int job_start(const struct job_request *request, const char *program,
+	      const char *parameter)
 {
 	struct session *session;
 
-	session = session_start(request->name, SESSION_BATCH, "COMMAND",
-				parameter, KEY_COMMAND, NULL);
+	/* Only COMMAND is trusted with its key. */
+	session = session_start(request->name, SESSION_BATCH,
+				program ? program : "COMMAND", parameter,
+				program ? KEY_PROGRAM : KEY_COMMAND, NULL);
 	if (!session)
 		return -E_LIMIT;
 	/* It cannot have run yet: we have not given up the CPU since. */

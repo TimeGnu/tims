@@ -149,6 +149,7 @@ static struct {
 	{ .name = "SPOOL", .program = "SPOOL" },
 	{ .name = "MAIL", .program = "MAILER" },
 	{ .name = "NETWORK", .program = "NETWORK" },
+	{ .name = "POST", .program = "POST" },
 };
 
 #define SERVICES ((int)(sizeof(services) / sizeof(services[0])))

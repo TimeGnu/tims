@@ -71,9 +71,34 @@ long net_receive_start(long connection, struct net_receive *r)
 	return SVC(SVC_CALL, &request, 0, 0);
 }
 
-long net_receive_result(const struct net_receive *r)
+static long result_of(uint32_t ecb)
 {
-	uint32_t code = r->ecb & ECB_CODE;
+	uint32_t code = ecb & ECB_CODE;
 
 	return code & CALL_FAILED ? -(long)(code & ~CALL_FAILED) : (long)code;
+}
+
+long net_receive_result(const struct net_receive *r)
+{
+	return result_of(r->ecb);
+}
+
+long net_send_start(long connection, struct net_sending *s, const void *data,
+		    size_t length)
+{
+	struct call_request request = {
+		.service = SERVICE, .data = s->request, .ecb = &s->ecb,
+	};
+	size_t header = format(s->request, 30, "SEND %ld\n", connection);
+
+	if (length > NET_DATA_MAX)
+		return -E_ARGUMENT;
+	memcpy(s->request + header, data, length);
+	request.length = header + length;
+	return SVC(SVC_CALL, &request, 0, 0);
+}
+
+long net_send_result(const struct net_sending *s)
+{
+	return result_of(s->ecb);
 }

@@ -67,3 +67,18 @@ void ebcdic_to_utf8(char *to, const u8 *from, size_t length)
 	for (i = 0; i < length; i++)
 		to[i] = table[from[i]];
 }
+
+size_t ebcdic_character(char *to, u8 c)
+{
+	ebcdic_to_utf8(to, &c, 1);
+	if (*to != ' ' || c == 0x40)
+		return 1;
+	for (unsigned int i = 0; i < 96; i++)
+		if (latin_to_ebcdic[i] == c) {
+			i += 0xa0;
+			to[0] = (char)(0xc0 | i >> 6);
+			to[1] = (char)(0x80 | (i & 0x3f));
+			return 2;
+		}
+	return 1;
+}

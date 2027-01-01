@@ -203,11 +203,12 @@ static size_t typed_text(const struct display *d, u64 length, char *to)
 	size_t used = 0;
 
 	/* The key, the cursor address, and an address before the text */
-	for (u64 i = 6; i < length && used < TERMINAL_LINE_MAX; i++) {
+	for (u64 i = 6; i < length && used + 1 < TERMINAL_LINE_MAX;
+	     i++) {
 		if (d->in[i] == ORDER_SET_ADDRESS)
 			break;
 		if (d->in[i] != 0)
-			ebcdic_to_utf8(to + used++, &d->in[i], 1);
+			used += ebcdic_character(to + used, d->in[i]);
 	}
 	while (used > 0 && to[used - 1] == ' ')
 		used--;

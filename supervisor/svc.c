@@ -219,6 +219,7 @@ static s64 svc_service(int number, u64 a, u64 b, u64 c)
 {
 	struct space *space = &current->session->space;
 	char name[NAME_MAX + 1], text[PARAMETER_MAX];
+	char program[FULL_NAME_SIZE];
 	struct job_request job;
 
 	if (current->key >= KEY_PROGRAM)
@@ -236,12 +237,15 @@ static s64 svc_service(int number, u64 a, u64 b, u64 c)
 	case SVC_JOBSTART:
 		if (!space_read(space, &job, a, sizeof(job), current->key) ||
 		    !space_read_string(space, text, (u64)job.parameter,
-				       sizeof(text), current->key))
+				       sizeof(text), current->key) ||
+		    (job.program &&
+		     !space_read_string(space, program, (u64)job.program,
+					sizeof(program), current->key)))
 			return -E_ADDRESS;
 		job.name[NAME_MAX] = job.user[NAME_MAX] = '\0';
 		if (!job.ecb || (u64)job.ecb % 4 != 0)
 			return -E_ADDRESS;
-		return job_start(&job, text);
+		return job_start(&job, job.program ? program : NULL, text);
 	case SVC_LINKREAD:
 	case SVC_LINKWRITE:
 		if (current->session->kind != SESSION_SERVICE)

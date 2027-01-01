@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 The TIMS contributors
 
-VERSION  := 0.11
+VERSION  := 0.12
 CROSS    ?= s390x-linux-gnu-
 HERCULES ?= hercules
+HOSTCC   ?= cc
 PYTHON   ?= python3
 
 CC      := $(CROSS)gcc
@@ -35,10 +36,10 @@ OBJS := $(addprefix $(B)/,head.o entry.o main.o interrupt.o failure.o \
 	console.o ebcdic.o)
 LIBRARY  := $(addprefix $(P)/lib/,start.o string.o format.o dataset.o text.o \
 	scrypt.o screen.o mailbox.o \
-	net.o)
+	net.o encode.o mime.o)
 PROGRAMS := $(addprefix $(P)/,count victim selftest disktest \
 	command sort spool spool-crash edit \
-	mail mailer network net connect fetch irc nettest)
+	mail mailer post courier network net connect fetch irc nettest)
 
 .PHONY: all run check clean
 .SECONDARY:
@@ -72,12 +73,15 @@ SYSTEM := "SYSTEM.PROGRAMS(COMMAND)=$(P)/command" \
 	"SYSTEM.PROGRAMS(EDIT)=$(P)/edit" \
 	"SYSTEM.PROGRAMS(MAIL)=$(P)/mail" \
 	"SYSTEM.PROGRAMS(MAILER)=$(P)/mailer" \
+	"SYSTEM.PROGRAMS(POST)=$(P)/post" \
+	"SYSTEM.PROGRAMS(COURIER)=$(P)/courier" \
 	"SYSTEM.PROGRAMS(NETWORK)=$(P)/network" \
 	"SYSTEM.PROGRAMS(NET)=$(P)/net" \
 	"SYSTEM.PROGRAMS(CONNECT)=$(P)/connect" \
 	"SYSTEM.PROGRAMS(FETCH)=$(P)/fetch" \
 	"SYSTEM.PROGRAMS(IRC)=$(P)/irc" \
 	--default SYSTEM.NETWORK=system/network.txt \
+		SYSTEM.MAIL=system/mail.txt \
 	--text SYSTEM.HELP=system/help.txt "SYSTEM.EXEC(DEMO)=system/demo.exec"
 
 # The disk you work with. It keeps your own datasets when it is rebuilt.
@@ -147,7 +151,17 @@ run:
 	@test -f disk/tims.fba || $(MAKE) all
 	$(HERCULES) -f conf/tims.cnf
 
-check: test-disk
+# The code that reads messages from strangers, with everything checked. On
+# z/Architecture char is unsigned.
+$(B)/host/mime: tests/host/mime.c lib/mime.c lib/encode.c \
+		$(wildcard include/tims/*.h tests/host/tims/*.h)
+	@mkdir -p $(@D)
+	$(HOSTCC) -std=gnu11 -O1 -g -Wall -Wextra -funsigned-char \
+		-fsanitize=address,undefined -fno-sanitize-recover=all \
+		-Itests/host -Iinclude -o $@ $(filter %.c,$^)
+
+check: test-disk $(B)/host/mime
+	$(PYTHON) tests/mime.py $(B)/host/mime
 	$(MAKE) B=build/fault EXTRA_CFLAGS=-DTEST_FAULT test-disk
 	$(MAKE) B=build/svc EXTRA_CFLAGS=-DTEST_SVC test-disk
 	$(MAKE) B=build/machine EXTRA_CFLAGS=-DTEST_MACHINE test-disk
@@ -166,6 +180,7 @@ check: test-disk
 	HERCULES="$(HERCULES)" $(PYTHON) tests/network.py
 	HERCULES="$(HERCULES)" $(PYTHON) tests/fetch.py
 	HERCULES="$(HERCULES)" $(PYTHON) tests/irc.py
+	HERCULES="$(HERCULES)" $(PYTHON) tests/internet.py
 	HERCULES="$(HERCULES)" NM=$(CROSS)nm sh tests/boot.sh
 
 # Leaves your disk alone.

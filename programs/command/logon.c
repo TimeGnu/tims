@@ -183,7 +183,7 @@ static bool good_user_name(const char *name)
 {
 	/* Words that people will want to begin dataset names with */
 	static const char *const reserved[] = {
-		"SYSTEM", "SOURCE", "PROGRAMS", "EXEC", "MAIL", "JOBS", "TEXT",
+		"SYSTEM", "SOURCE", "PROGRAMS", "EXEC", "MAIL", "POST", "JOBS", "TEXT",
 		"DATA", "TEST", "USERS", "USER", "INPUT", "OUTPUT", "CONSOLE",
 		"SPOOL", "NETWORK", "LISTING", "NOTES", "BACKUP", "TEMP",
 		"PUBLIC", "SHARED", "READ", "SEND", "LIST", "DELETE", "REPLY",

@@ -34,6 +34,7 @@ static char name[FULL_NAME_SIZE], message[COLUMNS], command[COLUMNS];
 static struct dataset_info original;
 static bool exists, changed, finished, warned;
 static char find_text[COLUMNS];
+static bool latin = true;		/* lines are Latin-1, the dataset UTF-8 */
 
 /* Line commands given on this screen, or still waiting for their pair */
 struct pending {
@@ -134,6 +135,77 @@ static void remove_lines(int at, int n)
 
 /* ---- Datasets -------------------------------------------------------- */
 
+/*
+ * The screen has a place for each character of Latin-1, so we work with
+ * that, if all of the dataset can be said in it. Returns the new length, or
+ * -1 if it cannot.
+ */
+static long to_latin(char *to, const char *from, long length)
+{
+	long used = 0;
+
+	for (long i = 0; i < length; i++) {
+		unsigned char c = (unsigned char)from[i];
+
+		if (c >= 0x80) {
+			if ((c != 0xc2 && c != 0xc3) || i + 1 == length ||
+			    (from[i + 1] & 0xc0) != 0x80)
+				return -1;
+			c = (unsigned char)((c & 3) << 6 |
+					    (from[++i] & 0x3f));
+			if (c < 0xa0)
+				return -1;
+		}
+		to[used++] = (char)c;
+	}
+	return used;
+}
+
+static long to_utf8(char *to, const struct line *l)
+{
+	long used = 0;
+
+	for (int i = 0; i < l->length; i++) {
+		unsigned char c = (unsigned char)l->text[i];
+
+		if (used + 2 > RECORD_MAX)
+			return -E_LIMIT;
+		if (c >= 0x80) {
+			to[used++] = (char)(0xc0 | c >> 6);
+			c = (c & 0x3f) | 0x80;
+		}
+		to[used++] = (char)c;
+	}
+	return used;
+}
+
+static void convert_all(void)
+{
+	static char record[RECORD_MAX];
+
+	for (int i = 0; i < count && latin; i++)
+		latin = to_latin(record, lines[i].text, lines[i].length) >= 0;
+	for (int i = 0; i < count && latin; i++) {
+		long length = to_latin(record, lines[i].text,
+				       lines[i].length);
+
+		if (length != lines[i].length)	/* it gets shorter */
+			memcpy(lines[i].text, record, (size_t)length);
+		lines[i].length = (unsigned short)length;
+	}
+}
+
+static bool can_show(const struct line *l)
+{
+	for (int i = 0; i < l->length; i++) {
+		unsigned char c = (unsigned char)l->text[i];
+
+		if (c < ' ' || (c > '~' && (!latin || c < 0xa0)))
+			return false;
+	}
+	return true;
+}
+
 static long load(void)
 {
 	static char record[RECORD_MAX];
@@ -168,6 +240,7 @@ static long load(void)
 		lines[count++].selected = false;
 	}
 	dataset_close(d, false);
+	convert_all();
 	exists = true;
 	changed = false;
 	return length == -E_END ? 0 : length;
@@ -175,6 +248,7 @@ static long load(void)
 
 static bool save(void)
 {
+	static char record[RECORD_MAX];
 	struct dataset_info now;
 	long result = dataset_info(name, &now);
 	int d;
@@ -189,8 +263,15 @@ static bool save(void)
 	d = dataset_open(name, OPEN_OUTPUT, exists ? original.format : 0,
 			 original.record_length);
 	result = d;
-	for (int i = 0; i < count && result >= 0; i++)
-		result = put_record(d, lines[i].text, lines[i].length);
+	for (int i = 0; i < count && result >= 0; i++) {
+		if (latin)
+			result = to_utf8(record, &lines[i]);
+		if (result >= 0)
+			result = latin
+				? put_record(d, record, (size_t)result)
+				: put_record(d, lines[i].text,
+					     lines[i].length);
+	}
 	if (d >= 0) {
 		if (result < 0)
 			dataset_close(d, false);
@@ -651,7 +732,7 @@ static void show(void)
 			     ? FIELD_INPUT_BRIGHT : FIELD_INPUT);
 		screen_text(&s, text, PREFIX, 0, PREFIX);
 		/* What cannot be shown must not be changed by accident. */
-		plain = screen_can_show(l->text, l->length);
+		plain = can_show(l);
 		screen_field(&s, FIRST_ROW + row, TEXT_COLUMN - 1,
 			     plain ? FIELD_INPUT : FIELD_TEXT);
 		part = l->length > left ? l->length - left : 0;
@@ -813,6 +894,7 @@ int program(const char *parameter)
 	}
 	while (!finished) {
 		show();
+		in.latin = latin;
 		result = screen_read(&in);
 		if (result == -E_ARGUMENT) {
 			say("EDIT needs a 3270 terminal. Use INPUT here");

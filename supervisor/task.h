@@ -122,7 +122,8 @@ struct session *session_start(const char *name, enum session_kind kind,
 			      u8 key, struct terminal *terminal);
 
 /* Batch sessions, known by number. Started on behalf of current->session. */
-int job_start(const struct job_request *request, const char *parameter);
+int job_start(const struct job_request *request, const char *program,
+	      const char *parameter);
 bool job_kill(int number);
 
 /* Take over a job whose service has gone. */

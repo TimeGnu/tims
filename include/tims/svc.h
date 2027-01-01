@@ -105,7 +105,8 @@ struct received {
 struct job_request {
 	char name[9], user[9];
 	unsigned int privileges;
-	const char *parameter;		/* for COMMAND */
+	const char *program;		/* NULL means COMMAND */
+	const char *parameter;
 	volatile unsigned int *ecb;	/* posted when the job ends */
 };
 #endif
