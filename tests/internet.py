@@ -16,6 +16,7 @@ import os
 import re
 import shutil
 import socket
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -23,6 +24,7 @@ import threading
 import time
 
 from mailservers import Dovecot, Postfix, find
+from tls import Authority, trust
 from tn3270 import HOST, INTERFACE, Terminal, network_machine
 
 PASSWORD = "tanstaaf und Käse"
@@ -64,11 +66,21 @@ class Server:
             self.peer.settimeout(30)
             self.stream = self.peer.makefile("rb")
             self.sessions += 1
+            self.encrypted = False
             try:
                 self.talk()
             except (OSError, ConnectionError, EOFError):
                 pass
             self.drop()
+
+    def encrypt(self):
+        """After STARTTLS or STLS"""
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(self.how["tls"])
+        self.stream.close()
+        self.peer = context.wrap_socket(self.peer, server_side=True)
+        self.stream = self.peer.makefile("rb")
+        self.encrypted = True
 
     def drop(self):
         for action in (lambda: self.peer.shutdown(socket.SHUT_RDWR),
@@ -151,9 +163,24 @@ class Smtp(Server):
             if self.how.get("drop") and verb.startswith(self.how["drop"]):
                 del self.how["drop"]
                 return
-            if verb.startswith("EHLO "):
+            if verb == "STARTTLS":
+                if self.encrypted or not self.how.get("tls"):
+                    self.sins.append("STARTTLS out of order")
+                if self.how.get("no_tls"):
+                    self.send("454 4.7.0 not now")
+                    continue
+                self.send(b"220 go ahead\r\n" + self.how.get("smuggle", b""))
+                self.encrypt()
+                hello = mail = False
+            elif verb.startswith("EHLO "):
                 if not re.fullmatch(r"EHLO \[192\.168\.200\.2\]", text):
                     self.sins.append(f"who is that? {text}")
+                if self.how.get("tls") and not self.encrypted:
+                    self.send("250-smtp.example.net")
+                    self.send("250-AUTH PLAIN")
+                    self.send("250 STARTTLS")
+                    hello = True
+                    continue
                 for x in self.how["ehlo"]:
                     self.send(x)
                 hello = self.how["ehlo"][-1].startswith("250")
@@ -264,8 +291,16 @@ class Pop3(Server):
             if self.how.get("drop") == text:
                 del self.how["drop"]
                 return
-            if verb == "CAPA":
-                if self.how["capa"] is None:
+            if verb == "STLS":
+                if self.encrypted or inside or not self.how.get("tls"):
+                    self.sins.append("STLS out of order")
+                self.send(b"+OK go ahead\r\n" + self.how.get("smuggle",
+                                                              b""))
+                self.encrypt()
+            elif verb == "CAPA":
+                if self.how.get("tls") and not self.encrypted:
+                    self.many(["STLS", "USER", "SASL PLAIN CRAM-MD5"])
+                elif self.how["capa"] is None:
                     self.send("-ERR what?")
                 else:
                     self.many(self.how["capa"])
@@ -336,7 +371,8 @@ class Pop3(Server):
 
 # ---- The user --------------------------------------------------------------
 
-def account(t, smtp=None, pop3=None, clear=False, keep=True):
+def account(t, smtp=None, pop3=None, clear=False, keep=True,
+            encrypt=None):
     """Write the account without all those questions."""
     t.wait_state("READY")
     t.key("Clear")
@@ -347,7 +383,9 @@ def account(t, smtp=None, pop3=None, clear=False, keep=True):
                  f"POP3 {HOST}:{pop3.port}" if pop3 else "POP3",
                  "USER alice", "PASSWORD " + PASSWORD,
                  "CLEARTEXT " + ("YES" if clear else "NO"),
-                 "KEEP " + ("YES" if keep else "NO"), "."):
+                 "KEEP " + ("YES" if keep else "NO"),
+                 # Without this it is an account from before encryption.
+                 "ENCRYPT " + encrypt if encrypt else "* Old", "."):
         t.wait_state("INPUT")
         t.enter(line)
         time.sleep(0.05)
@@ -438,16 +476,17 @@ def message(subject, text="Hello.\r\n", sender="Jürgen <j@example.net>",
 # ---- Real servers ----------------------------------------------------------
 
 def with_real_servers(a, b, folder):
-    dovecot = Dovecot(folder, 8110)
+    dovecot = Dovecot(folder, 110, f"{folder}/mail")
     postfix = None
     try:
-        postfix = Postfix(folder, 8587, dovecot)
+        postfix = Postfix(folder, 587, dovecot, f"{folder}/mail")
         a.enter("mail setup")
         for question, answer in (
                 ("Your address", "not an address"),
                 ("not a proper address", "alice@example.org"),
                 ("Your name", "Zoë Example"),
-                ("SMTP", f"{HOST}:8587"), ("POP3", f"{HOST}:8110"),
+                ("Insist on encrypted", ""),
+                ("SMTP", HOST), ("POP3", HOST),
                 ("User name there", "alice")):
             a.wait(question)
             a.wait_state("INPUT")
@@ -456,14 +495,13 @@ def with_real_servers(a, b, folder):
         a.wait("Password there")
         a.wait_state("PASSWORD")
         a.enter(PASSWORD)
-        for _ in range(2):
-            a.wait_state("INPUT")
-            a.enter()
-            time.sleep(0.3)
+        a.wait_state("INPUT")
+        a.enter()
+        time.sleep(0.3)
         s = a.wait("Saved")
         check("MAIL SETUP hides the password", PASSWORD not in s, s)
         s = mail_check(a)
-        check("an empty mailbox", "OK, 0 new" in s, s)
+        check("an empty mailbox, by TLS", "OK, 0 new, TLSv1.3" in s, s)
 
         # To others, with a text that needs care
         s = write(a, "bert@example.org,carol@example.org", "Käse und Brot",
@@ -478,8 +516,8 @@ def with_real_servers(a, b, folder):
               ".hidden\nFrom here\nGrüße = gut\n", data)
         check("nothing that Python's parser objects to", not m.defects and
               not any(m[h].defects for h in m.keys()), data)
-        check("the password was proved, not sent",
-              "sasl_method=CRAM-MD5" in postfix.log())
+        check("encrypted from the start", "TLSv1.3" in postfix.log() and
+              "sasl_method=PLAIN" in postfix.log(), postfix.log())
         check("Postfix has no complaint", not re.search(
             "warning: (?!.*does not resolve)|error:|improper|syntax",
             postfix.log()), postfix.log())
@@ -502,7 +540,8 @@ def with_real_servers(a, b, folder):
         s = mail_check(a)
         check("an answer comes", "OK, 1 new" in s and
               "Mail from bert@example.org: Re: Käse und Brot" in s, s)
-        check("by APOP", "method=APOP" in dovecot.log())
+        check("encrypted as well", "TLS" in dovecot.log() and "rip=" in
+              dovecot.log(), dovecot.log())
         s = mail_check(a)
         check("and only once", "OK, 0 new" in s, s)
         clear(a)
@@ -546,6 +585,21 @@ def with_real_servers(a, b, folder):
         s = a.run("mail save 1 2 photo")
         check("save the file", "51200 bytes written to ALICE.PHOTO" in s, s)
 
+        # The same servers by other ways
+        class Port:
+            def __init__(self, port):
+                self.port = port
+
+        account(a, smtp=Port(587), pop3=Port(110), encrypt="YES")
+        write(a, "bert@example.org", "By STARTTLS", ["Hi"])
+        s = mail_check(a)
+        dovecot.wait_message("bert", "By STARTTLS")
+        check("STARTTLS and STLS", "OK, TLSv1.3" in s and
+              "new, TLSv1.3" in s, s)
+        account(a, smtp=Port(587), pop3=Port(110), encrypt="NO")
+        s = mail_check(a)
+        check("which we use even if nobody insists", "new, TLSv1.3" in s, s)
+
         # Someone here and someone there
         s = write(a, "bert,bert@example.org", "Both of you", ["Hi"])
         s = b.wait("Mail from ALICE: Both of you")
@@ -586,9 +640,13 @@ def with_real_servers(a, b, folder):
         empty_mailbox(a)
         return dovecot
     finally:
-        if postfix:
-            postfix.stop()
-        dovecot.stop()
+        try:
+            if postfix:
+                postfix.stop()
+        except subprocess.CalledProcessError:
+            pass                # it was not running
+        finally:
+            dovecot.stop()
 
 
 # ---- SMTP, by the book -----------------------------------------------------
@@ -763,6 +821,58 @@ def smtp_tests(a):
     server.listener.close()
 
 
+# ---- Encryption ------------------------------------------------------------
+
+def encryption_tests(a, folder, authority):
+    good = f"{folder}/mail.both"
+    evil = authority.sign("evil", ["evil.example.com"])
+    letters = {"id-1": message("Letter 1"), "id-2": message("Letter 2")}
+
+    def attempt(what, smtp, pop3, insist, works, why=""):
+        """Send and collect, and see that it is right or has not begun."""
+        out, back = Smtp(**smtp), Pop3(dict(letters), **pop3)
+        account(a, smtp=out, pop3=back, encrypt=insist)
+        empty_mailbox(a)
+        write(a, "one@example.net", "Private", ["Hello"])
+        s = squeeze(mail_check(a))
+        if works:
+            check(what, len(out.got) == 1 and "2new" in s and why in s, s)
+        else:
+            told = [x for x in out.commands + back.commands if x.split()[0]
+                    in ("AUTH", "MAIL", "RCPT", "DATA", "USER", "PASS",
+                        "APOP", "STAT", "RETR")]
+            check(what, not told and not out.got and s.count(
+                squeeze(why)) >= 2, f"{told}\n{s}")
+        sins = out.sins + back.sins
+        if sins:
+            check(what + ": against the rules", False, "\n".join(sins))
+        a.run("mail cancel 1")
+        out.listener.close()
+        back.listener.close()
+
+    methods = {"APOP", "AUTH", "PASS"}
+    attempt("upgrade to encryption", {"tls": good, "ehlo": [
+        "250-x", "250 AUTH PLAIN"]}, {"tls": good, "methods": {"PASS"}},
+            "YES", True, "TLSv1.3")
+    attempt("no word to a server that offers no encryption", {},
+            {"methods": methods}, "YES", False, "offers no encryption")
+    attempt("unless one does not insist", {}, {"methods": methods}, "NO",
+            True, "NOTencrypted")
+    attempt("no word to one with the wrong certificate", {"tls": evil},
+            {"tls": evil, "methods": methods}, "YES", False,
+            "another name")
+    attempt("whether one insists or not", {"tls": evil},
+            {"tls": evil, "methods": methods}, "NO", False, "another name")
+    attempt("nothing that was smuggled in before counts",
+            {"tls": good, "smuggle": b"250 fine\r\n"},
+            {"tls": good, "smuggle": b"+OK\r\n", "methods": methods},
+            "YES", False, "before the encryption began")
+    attempt("a server that says 454", {"tls": good, "no_tls": True},
+            {"methods": methods, "capa": ["USER"]}, "YES", False,
+            "offers no encryption")
+    account(a)
+
+
 # ---- POP3, by the book -----------------------------------------------------
 
 def pop3_tests(a):
@@ -912,10 +1022,15 @@ def main():
         s = write(a, "x@example.org", "x", ["x"])
         check("without an account", "MAIL SETUP" in s, s)
         clear(a)
+        ca = Authority(folder)
+        ca.sign("mail", [HOST])
+        subprocess.run(f"chmod 644 {folder}/mail.*", shell=True, check=True)
+        trust(a, [ca])
         if find("postfix") and find("dovecot"):
             with_real_servers(a, b, folder)
         else:
             print("--    no Postfix and Dovecot here")
+        encryption_tests(a, folder, ca)
         smtp_tests(a)
         pop3_tests(a)
         s = a.run("jobs")

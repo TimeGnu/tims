@@ -15,6 +15,7 @@ import tempfile
 import threading
 import time
 
+from tls import Authority, trust
 from tn3270 import HOST, INTERFACE, Terminal, network_machine
 
 failed = 0
@@ -74,6 +75,10 @@ class Friend:
                 return line
 
 
+# For encryption, the servers use the port plus this.
+SECURE = 100
+
+
 def start_ngircd(folder, port):
     config = os.path.join(folder, "ngircd.conf")
     with open(config, "w", encoding="utf-8") as f:
@@ -81,7 +86,9 @@ def start_ngircd(folder, port):
                 f"Listen={HOST}\nPorts={port}\nMotdPhrase=Good day\n"
                 f"ServerUID=nobody\nServerGID=nogroup\n"
                 f"[Limits]\nMaxConnectionsIP=0\nMaxNickLength=20\n"
-                f"[Options]\nIdent=no\nPAM=no\nDNS=no\n")
+                f"[Options]\nIdent=no\nPAM=no\nDNS=no\n"
+                f"[SSL]\nCertFile={folder}/irc.pem\n"
+                f"KeyFile={folder}/irc.key\nPorts={port + SECURE}\n")
     return subprocess.Popen([find("ngircd"), "-n", "-f", config],
                             stdout=subprocess.DEVNULL,
                             stderr=subprocess.DEVNULL)
@@ -94,6 +101,10 @@ def start_inspircd(folder, port):
 <server name="irc.example.org" description="Test" network="Test">
 <admin name="Test" nick="test" email="test@example.org">
 <bind address="{HOST}" port="{port}" type="clients">
+<module name="ssl_gnutls">
+<sslprofile name="tls" provider="gnutls" certfile="{folder}/irc.pem"
+ keyfile="{folder}/irc.key" hash="sha256">
+<bind address="{HOST}" port="{port + SECURE}" type="clients" sslprofile="tls">
 <connect name="main" allow="*" timeout="60" localmax="50" globalmax="50"
  resolvehostnames="no" commandrate="100000" fakelag="no" useident="no">
 <files motd="/dev/null">
@@ -107,7 +118,7 @@ def start_inspircd(folder, port):
                             stderr=subprocess.DEVNULL)
 
 
-def converse(name, start, folder, port, a, b):
+def converse(name, start, folder, port, secure, a, b):
     """One conversation with everything in it"""
     server = start(folder, port)
     try:
@@ -121,8 +132,12 @@ def converse(name, start, folder, port, a, b):
             t.wait_state("READY")
             t.key("Clear")
             t.wait_state("READY")
-            t.enter(f"irc {HOST}:{port} {rest}")
-            t.wait("Connected")
+            if secure:
+                t.enter(f"irc {HOST}:{port + SECURE} {rest}")
+                t.wait("Connected and encrypted.")
+            else:
+                t.enter(f"irc {HOST}:{port} plain {rest}")
+                t.wait("Connected, but not encrypted.")
 
         irc(a)
         a.wait("alice")
@@ -256,7 +271,7 @@ def misbehave(a):
     a.wait_state("READY")
     a.key("Clear")
     a.wait_state("READY")
-    a.enter(f"irc {HOST}:{port}")
+    a.enter(f"irc {HOST}:{port} plain")
     peer, _ = listener.accept()
     peer.settimeout(10)
     stream = peer.makefile("rb")
@@ -347,8 +362,15 @@ def main():
         a.add_user("bert", "battery staple")
         b = Terminal(m)
         b.logon("bert", "battery staple")
+        ca = Authority(folder)
+        ca.sign("irc", [HOST])
+        subprocess.run(f"chmod 644 {folder}/irc.*", shell=True, check=True)
+        trust(a, [ca])
         for i, (name, start) in enumerate(servers):
-            converse(name, start, folder, 6667 + i, a, b)
+            converse(name + ", encrypted", start, folder, 6667 + i, True,
+                     a, b)
+        name, start = servers[0]
+        converse(name, start, folder, 6669, False, a, b)
         misbehave(a)
         a.key("Clear")
         s = a.run(f"irc {HOST}:9")

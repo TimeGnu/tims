@@ -118,6 +118,7 @@ const char *error_text(long error)
 	case E_REFUSED: return "the other side refused";
 	case E_TIMEOUT: return "no answer";
 	case E_CLOSED: return "the connection has ended";
+	case E_SECURE: return "no safe connection is possible";
 	default: return "unknown error";
 	}
 }

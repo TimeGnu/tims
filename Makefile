@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 The TIMS contributors
 
-VERSION  := 0.12
+VERSION  := 0.13
 CROSS    ?= s390x-linux-gnu-
 HERCULES ?= hercules
 HOSTCC   ?= cc
@@ -39,7 +39,7 @@ LIBRARY  := $(addprefix $(P)/lib/,start.o string.o format.o dataset.o text.o \
 	net.o encode.o mime.o)
 PROGRAMS := $(addprefix $(P)/,count victim selftest disktest \
 	command sort spool spool-crash edit \
-	mail mailer post courier network net connect fetch irc nettest)
+	mail mailer post courier network net connect fetch irc nettest certtest)
 
 .PHONY: all run check clean
 .SECONDARY:
@@ -59,7 +59,7 @@ $(B)/%.o: supervisor/%.S Makefile
 $(B)/builtin.o: $(PROGRAMS)
 
 $(B)/supervisor.elf: $(OBJS) supervisor/supervisor.ld
-	$(CC) $(LDFLAGS) -o $@ $(OBJS) -lgcc
+	$(CC) $(LDFLAGS) -o $@ $(OBJS)
 
 $(B)/supervisor.bin: $(B)/supervisor.elf
 	$(OBJCOPY) -O binary $< $@
@@ -82,7 +82,7 @@ SYSTEM := "SYSTEM.PROGRAMS(COMMAND)=$(P)/command" \
 	"SYSTEM.PROGRAMS(IRC)=$(P)/irc" \
 	--default SYSTEM.NETWORK=system/network.txt \
 		SYSTEM.MAIL=system/mail.txt \
-	--text SYSTEM.HELP=system/help.txt "SYSTEM.EXEC(DEMO)=system/demo.exec"
+	--text SYSTEM.TRUST=system/trust.pem SYSTEM.HELP=system/help.txt "SYSTEM.EXEC(DEMO)=system/demo.exec"
 
 # The disk you work with. It keeps your own datasets when it is rebuilt.
 # This is done every time: a disk that you have just copied here from an
@@ -98,6 +98,7 @@ $(B)/tims.fba: $(B)/supervisor.bin $(PROGRAMS) $(wildcard system/*) \
 	$(PYTHON) tools/mkdisk.py build --fresh $@ $< \
 		"SYSTEM.PROGRAMS(DISKTEST)=$(P)/disktest" \
 		"SYSTEM.PROGRAMS(NETTEST)=$(P)/nettest" \
+		"SYSTEM.PROGRAMS(CERTTEST)=$(P)/certtest" \
 		"SYSTEM.PROGRAMS(VICTIM)=$(P)/victim" $(SYSTEM) \
 		"SYSTEM.EXEC(LANGUAGE)=tests/language.exec"
 
@@ -119,7 +120,7 @@ $(P)/%.o: programs/%.c Makefile
 
 $(P)/command: $(addprefix $(P)/parts/,command.o logon.o names.o \
 		commands.o batch.o exec.o) $(LIBRARY)
-	$(CC) $(PROGRAM_LDFLAGS) -o $@ $^ -lgcc
+	$(CC) $(PROGRAM_LDFLAGS) -o $@ $^
 
 $(P)/parts/%.o: programs/command/%.c Makefile
 	@mkdir -p $(@D)
@@ -133,7 +134,7 @@ LWIP_OBJS := $(patsubst $(LWIP)/%.c,$(P)/lwip/%.o,\
 LWIP_CFLAGS := $(PROGRAM_CFLAGS) -Ithird_party/port -I$(LWIP)/include
 
 $(P)/network: $(addprefix $(P)/parts/,network.o libc.o) $(LWIP_OBJS) $(LIBRARY)
-	$(CC) $(PROGRAM_LDFLAGS) -o $@ $^ -lgcc
+	$(CC) $(PROGRAM_LDFLAGS) -o $@ $^
 
 $(P)/parts/%.o: programs/network/%.c Makefile
 	@mkdir -p $(@D)
@@ -143,8 +144,43 @@ $(P)/lwip/%.o: $(LWIP)/%.c Makefile
 	@mkdir -p $(@D)
 	$(CC) $(LWIP_CFLAGS) -w -c -o $@ $<
 
+# These can encrypt their connections, with Mbed TLS. They get only those of
+# its functions that they use.
+MBEDTLS := third_party/mbedtls
+MBEDTLS_OBJS := $(patsubst $(MBEDTLS)/%.c,$(P)/mbedtls/%.o,\
+	$(wildcard $(MBEDTLS)/library/*.c $(MBEDTLS)/crypto/src/*.c))
+# Without -nostdinc, it would find headers that are for GNU/Linux.
+MBEDTLS_CFLAGS := $(PROGRAM_CFLAGS) -ffunction-sections -fdata-sections \
+	-nostdinc -isystem $(shell $(CC) -print-file-name=include) \
+	-Ithird_party/port -isystem $(MBEDTLS)/include \
+	-isystem $(MBEDTLS)/library -isystem $(MBEDTLS)/crypto/include \
+	-isystem $(MBEDTLS)/crypto/private -isystem $(MBEDTLS)/crypto/src \
+	-DMBEDTLS_CONFIG_FILE='"tls_config.h"' \
+	-DTF_PSA_CRYPTO_CONFIG_FILE='"tls_crypto_config.h"'
+
+$(addprefix $(P)/,connect fetch irc courier certtest): $(P)/%: $(P)/%.o \
+		$(P)/secure/channel.o $(P)/secure/libc.o $(MBEDTLS_OBJS) \
+		$(LIBRARY)
+	$(CC) $(PROGRAM_LDFLAGS) -Wl,--gc-sections -o $@ $^
+
+$(P)/secure/channel.o: lib/channel.c Makefile
+	@mkdir -p $(@D)
+	$(CC) $(MBEDTLS_CFLAGS) -c -o $@ $<
+
+$(P)/certtest.o: programs/certtest.c Makefile
+	@mkdir -p $(@D)
+	$(CC) $(MBEDTLS_CFLAGS) -c -o $@ $<
+
+$(P)/secure/libc.o: programs/network/libc.c Makefile
+	@mkdir -p $(@D)
+	$(CC) $(MBEDTLS_CFLAGS) -c -o $@ $<
+
+$(P)/mbedtls/%.o: $(MBEDTLS)/%.c Makefile $(wildcard third_party/port/tls*.h)
+	@mkdir -p $(@D)
+	$(CC) $(MBEDTLS_CFLAGS) -w -c -o $@ $<
+
 $(P)/%: $(P)/%.o $(LIBRARY)
-	$(CC) $(PROGRAM_LDFLAGS) -o $@ $^ -lgcc
+	$(CC) $(PROGRAM_LDFLAGS) -o $@ $^
 
 # Starts Hercules; type "ipl 0200" at its prompt.
 run:
@@ -160,7 +196,17 @@ $(B)/host/mime: tests/host/mime.c lib/mime.c lib/encode.c \
 		-fsanitize=address,undefined -fno-sanitize-recover=all \
 		-Itests/host -Iinclude -o $@ $(filter %.c,$^)
 
-check: test-disk $(B)/host/mime
+# Distributions build libgcc for a newer processor than the z10 that TIMS
+# wants, so we do not link it, and see that nothing else brings in the
+# vector registers that came later.
+.PHONY: check-processor
+check-processor: $(B)/supervisor.bin $(PROGRAMS)
+	@for f in $(B)/supervisor.elf $(PROGRAMS); do \
+		if $(CROSS)objdump -d $$f | grep '%v[0-9]' | head -3 | \
+		   grep .; then echo "FAIL  $$f needs more than a z10"; \
+		   exit 1; fi; done; echo "ok    nothing needs more than a z10"
+
+check: test-disk $(B)/host/mime check-processor
 	$(PYTHON) tests/mime.py $(B)/host/mime
 	$(MAKE) B=build/fault EXTRA_CFLAGS=-DTEST_FAULT test-disk
 	$(MAKE) B=build/svc EXTRA_CFLAGS=-DTEST_SVC test-disk
@@ -181,6 +227,7 @@ check: test-disk $(B)/host/mime
 	HERCULES="$(HERCULES)" $(PYTHON) tests/fetch.py
 	HERCULES="$(HERCULES)" $(PYTHON) tests/irc.py
 	HERCULES="$(HERCULES)" $(PYTHON) tests/internet.py
+	HERCULES="$(HERCULES)" $(PYTHON) -W ignore tests/tls.py
 	HERCULES="$(HERCULES)" NM=$(CROSS)nm sh tests/boot.sh
 
 # Leaves your disk alone.

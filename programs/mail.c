@@ -991,6 +991,8 @@ static int set_up(void)
 		say("MAIL: %s", error_text(result));
 		return 8;
 	}
+	if (result < 0)
+		a.encrypt = true;	/* unless one decides otherwise */
 	say("This is for mail to and from the internet, through a provider.");
 	say("Enter keeps what is in brackets, and - takes it away.");
 	do {
@@ -1003,18 +1005,31 @@ static int set_up(void)
 	} while (!good);
 	if (!ask("Your name, as others will see it:", a.name, sizeof(a.name),
 		 false) ||
-	    !ask_host("Server for sending (SMTP), host or host:port:", a.smtp,
-		      sizeof(a.smtp), &a.smtp_port, 587) ||
+	    !ask_yes("Insist on encrypted connections?", &a.encrypt))
+		return 8;
+	if (!a.encrypt)
+		say("Then your password and your mail may be open to others!");
+	if (!ask_host("Server for sending (SMTP), host or host:port:", a.smtp,
+		      sizeof(a.smtp), &a.smtp_port, a.encrypt ? 465 : 587) ||
 	    !ask_host("Server for collecting (POP3), host or host:port:",
-		      a.pop3, sizeof(a.pop3), &a.pop3_port, 110) ||
+		      a.pop3, sizeof(a.pop3), &a.pop3_port,
+		      a.encrypt ? 995 : 110) ||
 	    !ask("User name there:", a.user, sizeof(a.user), false) ||
 	    !ask("Password there:", a.password, sizeof(a.password), true))
 		return 8;
-	say("Good servers let us prove the password without sending it. With");
-	say("others it goes over the network for anyone to read. Allow that");
-	say("only if the server is on a network that you trust.");
-	if (!ask_yes("May the password be sent unencrypted?", &a.clear) ||
-	    !ask_yes("Leave collected mail on the server as well?", &a.keep))
+	if (a.encrypt) {
+		a.clear = false;
+	} else {
+		say("If a connection is not encrypted, good servers let us "
+		    "prove the");
+		say("password without sending it. Others want it in the open. "
+		    "Allow that");
+		say("only if the server is on a network that you trust.");
+		if (!ask_yes("May the password be sent unencrypted?",
+			     &a.clear))
+			return 8;
+	}
+	if (!ask_yes("Leave collected mail on the server as well?", &a.keep))
 		return 8;
 	result = mail_account_save(user, &a);
 	memset(&a, 0, sizeof(a));

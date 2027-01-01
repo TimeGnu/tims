@@ -1,12 +1,13 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Copyright (C) 2026 The TIMS contributors */
 /*
- * FETCH url dataset [TEXT]: get a file from a web server.
+ * FETCH url dataset [TEXT]: get a file from a web server, with https so
+ * that nobody on the way can read or change it, or with http.
  *
  * The dataset gets the file as it is, in STREAM format, or with TEXT its
  * lines as VARIABLE records. It appears only once the file is complete.
  */
-#include <tims/net.h>
+#include <tims/channel.h>
 
 #define REDIRECTS_MAX	5
 #define HEADER_MAX	4096
@@ -14,11 +15,13 @@
 struct url {
 	char host[128], path[600];
 	long port;
+	bool secure;
 };
 
-static struct net_receive in;
-static long connection;
-static long at, length;			/* what is left of in.data */
+#define PATIENCE	60		/* seconds */
+
+static char in[NET_DATA_MAX];
+static long at, length;			/* what is left of it */
 
 static int out;				/* the dataset */
 static bool as_text;
@@ -37,16 +40,10 @@ static int fail(const char *why)
 /* Make sure that there is data. Returns 0 at the end, or an error. */
 static long fill(void)
 {
-	long result;
-
 	if (at < length)
 		return length - at;
-	result = net_receive_start(connection, &in);
-	if (result < 0)
-		return result;
-	wait_for(&in.ecb);
 	at = 0;
-	length = net_receive_result(&in);
+	length = channel_receive(in, sizeof(in), PATIENCE);
 	return length;
 }
 
@@ -56,7 +53,7 @@ static bool read_header(char *to, size_t size)
 	size_t used = 0;
 
 	while (fill() > 0) {
-		char c = in.data[at++];
+		char c = in[at++];
 
 		if (c == '\n') {
 			if (used > 0 && to[used - 1] == '\r')
@@ -107,7 +104,7 @@ static long copy(long size)
 			return part;
 		if (size > 0 && part > size)
 			part = size;
-		result = write_out(in.data + at, part);
+		result = write_out(in + at, part);
 		if (result < 0)
 			return result;
 		at += part;
@@ -167,13 +164,19 @@ static const char *parse_url(const char *text, struct url *url)
 	char port[8];
 	size_t used = 0;
 
-	if (starts(text, "https:"))
-		return "this needs encryption, which TIMS cannot do yet";
-	if (starts(text, "http://"))
-		text += 7;
-	else if (starts(text, "/"))
+	if (starts(text, "/"))
 		goto path;		/* the same server again */
-	url->port = 80;
+	if (starts(text, "https://")) {
+		text += 8;
+		url->secure = true;
+	} else {
+		if (url->secure)
+			return "the server wants us to go on without "
+			       "encryption";
+		if (starts(text, "http://"))
+			text += 7;
+	}
+	url->port = url->secure ? 443 : 80;
 	for (; *text && *text != '/' && *text != ':'; text++)
 		if (used + 1 < sizeof(url->host))
 			url->host[used++] = *text;
@@ -216,20 +219,20 @@ static enum outcome get(struct url *url, const char *dataset)
 	bool chunked = false;
 	long size = -1, result, status = 0;
 
-	connection = net_open(url->host, (int)url->port);
-	if (connection < 0) {
-		say("FETCH: %s: %s", url->host, error_text(connection));
+	if (channel_open(url->host, (int)url->port, url->secure,
+			 PATIENCE) < 0) {
+		say("FETCH: %s: %s", url->host, channel_text());
 		return FAILED;
 	}
 	at = length = 0;
 	format(request, sizeof(request), "GET %s HTTP/1.1\r\nHost: %s",
 	       url->path, url->host);
-	if (url->port != 80)
+	if (url->port != (url->secure ? 443 : 80))
 		format(request + strlen(request), 10, ":%ld", url->port);
 	format(request + strlen(request), sizeof(request) - strlen(request),
 	       "\r\nUser-Agent: TIMS\r\nAccept: */*\r\n"
 	       "Connection: close\r\n\r\n");
-	net_send(connection, request, strlen(request));
+	channel_send(request, strlen(request), PATIENCE);
 
 	/* HTTP/1.1 200 OK; but skip any 1xx that come before. */
 	do {
@@ -258,7 +261,7 @@ static enum outcome get(struct url *url, const char *dataset)
 	} while (status >= 100 && status < 200);
 
 	if (status >= 301 && status <= 308 && status != 304 && target[0]) {
-		net_close(connection);
+		channel_close();
 		say("Moved to %s", target);
 		value = parse_url(target, url);
 		if (value) {
@@ -285,10 +288,13 @@ static enum outcome get(struct url *url, const char *dataset)
 		result = dataset_close(out, true);
 	} else {
 		dataset_close(out, false);
-		say("FETCH: after %lu bytes: %s", total, error_text(result));
+		say("FETCH: after %lu bytes: %s", total,
+		    result == -E_CLOSED || result == -E_SECURE ||
+		    result == -E_TIMEOUT ? "the file is not complete"
+					 : error_text(result));
 		return FAILED;
 	}
-	net_close(connection);
+	channel_close();
 	if (result < 0) {
 		say("%s: %s", dataset, error_text(result));
 		return FAILED;
@@ -314,7 +320,7 @@ int program(const char *parameter)
 {
 	char address[PARAMETER_SIZE], typed[PARAMETER_SIZE], word[8];
 	char dataset[FULL_NAME_SIZE], user[9];
-	struct url url;
+	static struct url url;
 	const char *wrong;
 	unsigned long start = clock_now(), took;
 	enum outcome outcome = REDIRECTED;
@@ -326,7 +332,7 @@ int program(const char *parameter)
 	make_upper(typed);
 	make_upper(word);
 	if (!typed[0] || (word[0] && strcmp(word, "TEXT") != 0)) {
-		say("Usage: FETCH http://host/file dataset [TEXT]");
+		say("Usage: FETCH https://host/file dataset [TEXT]");
 		return 8;
 	}
 	as_text = word[0];

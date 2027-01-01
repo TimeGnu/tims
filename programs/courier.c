@@ -18,10 +18,10 @@
  *
  * How it went is in user.MAIL.STATUS, which POST reads, too.
  */
+#include <tims/channel.h>
 #include <tims/encode.h>
 #include <tims/mailbox.h>
 #include <tims/mime.h>
-#include <tims/net.h>
 
 #define MINUTE		60
 #define HOUR		(60 * MINUTE)
@@ -72,90 +72,47 @@ static void __attribute__((format(printf, 1, 2))) notice(const char *text, ...)
 
 /* ---- The connection --------------------------------------------------- */
 
-static long connection;
 static bool open;
-static struct net_receive in;
-static struct net_sending out;
-static bool receiving;
-static bool in_cr;			/* seen, but not passed on yet */
+static char input[NET_DATA_MAX], pending[NET_DATA_MAX];
 static long in_at, in_length;
-static char pending[NET_DATA_MAX];	/* output */
+static bool in_cr;			/* seen, but not passed on yet */
 static size_t pending_length;
 
 static void disconnect(void)
 {
-	ecb_t *const ecb = &in.ecb;
-
-	if (!open)
-		return;
 	open = false;
-	net_close(connection);
-	if (receiving)			/* it ends now */
-		wait_for(ecb);
-	receiving = false;
-}
-
-/* Wait for a part of the conversation, but not for ever. */
-static long wait_within(ecb_t *ecb, unsigned long limit)
-{
-	static ecb_t timer;
-	ecb_t *const events[2] = { ecb, &timer };
-
-	timer_start(&timer, limit * 100);
-	while (!(*ecb & ECB_POSTED) && !(timer & ECB_POSTED))
-		wait_any(events, 2);
-	return *ecb & ECB_POSTED ? 0 : -E_TIMEOUT;
+	channel_close();
 }
 
 static long fill(unsigned long limit)
 {
-	long result;
-
 	if (in_at < in_length)
 		return 0;
 	if (!open)
 		return -E_CLOSED;
-	if (!receiving) {
-		result = net_receive_start(connection, &in);
-		if (result < 0)
-			return result;
-		receiving = true;
-	}
-	result = wait_within(&in.ecb, limit);
-	if (result < 0) {
+	in_at = 0;
+	in_length = channel_receive(input, sizeof(input), limit);
+	if (in_length <= 0) {
+		long result = in_length < 0 ? in_length : -E_CLOSED;
+
+		in_length = 0;
 		disconnect();
 		return result;
 	}
-	receiving = false;
-	in_at = 0;
-	in_length = net_receive_result(&in);
-	if (in_length > 0)
-		return 0;
-	result = in_length < 0 ? in_length : -E_CLOSED;
-	in_length = 0;
-	disconnect();
-	return result;
+	return 0;
 }
 
 static long flush(unsigned long limit)
 {
+	size_t length = pending_length;
 	long result;
 
-	if (pending_length == 0)
+	pending_length = 0;
+	if (length == 0)
 		return 0;
 	if (!open)
 		return -E_CLOSED;
-	result = net_send_start(connection, &out, pending, pending_length);
-	pending_length = 0;
-	if (result < 0)
-		return result;
-	result = wait_within(&out.ecb, limit);
-	if (result < 0) {
-		disconnect();
-		wait_for(&out.ecb);
-		return result;
-	}
-	result = net_send_result(&out);
+	result = channel_send(pending, length, limit);
 	if (result < 0)
 		disconnect();
 	return result;
@@ -196,7 +153,7 @@ static long read_piece(char *to, size_t size, bool *whole, unsigned long limit)
 		if (result < 0) {
 			return result;
 		}
-		c = in.data[in_at++];
+		c = input[in_at++];
 		if (c == '\n' && in_cr) {
 			in_cr = false;
 			*whole = true;
@@ -228,20 +185,66 @@ static long read_reply_line(char *to, size_t size, unsigned long limit)
 	return length;
 }
 
-static long connect(const char *host, long port)
-{
-	long result = net_open(host, (int)port);
+#define WAIT_CONNECT	60
 
-	if (result < 0) {
-		format(answer, sizeof(answer), "%s", error_text(result));
-		return result;
-	}
-	connection = result;
-	open = true;
+/* What the protocol or the user wants, and for how long what we had lasts */
+static long connect(const char *host, long port, bool secure)
+{
+	long result = channel_open(host, (int)port, secure, WAIT_CONNECT);
+
 	in_at = in_length = 0;
 	in_cr = false;
 	pending_length = 0;
-	return 0;
+	open = result >= 0;
+	if (result < 0)
+		format(answer, sizeof(answer), "%s", channel_text());
+	return result;
+}
+
+/*
+ * After STARTTLS or STLS. What has come before, but has not been read, could
+ * be from anyone: RFC 3207, 6.
+ */
+static long encrypt(const char *host)
+{
+	long result = -E_SECURE;
+
+	if (in_at < in_length) {
+		disconnect();
+		format(answer, sizeof(answer), "%s said something before the "
+		       "encryption began", host);
+		return result;
+	}
+	result = channel_secure(host, WAIT_CONNECT);
+	if (result < 0) {
+		open = false;
+		format(answer, sizeof(answer), "%s", channel_text());
+	}
+	return result;
+}
+
+/* May we go on with this connection, or have we been told not to? */
+static bool safe_enough(const char *host)
+{
+	if (channel_is_secure() || !account.encrypt)
+		return true;
+	format(answer, sizeof(answer), "%s offers no encryption, and MAIL "
+	       "SETUP says that it must", host);
+	return false;
+}
+
+/* For people: with which version */
+static const char *how_secure(void)
+{
+	static char version[12];
+	size_t n = 0;
+
+	if (!channel_is_secure())
+		return "NOT encrypted";
+	while (n < 11 && channel_text()[n] && channel_text()[n] != ',')
+		n++;
+	format(version, n + 1, "%s", channel_text());
+	return version;
 }
 
 static long __attribute__((format(printf, 2, 3)))
@@ -275,7 +278,7 @@ command(unsigned long limit, const char *text, ...)
 #define WAIT_QUIT	30		/* it is of no consequence */
 
 static struct {
-	bool size, cram_md5, plain, login;
+	bool size, starttls, cram_md5, plain, login;
 	unsigned long largest;		/* 0 if it does not say */
 } server;
 
@@ -315,6 +318,8 @@ static void extension(const char *line)
 		while (*rest == ' ')
 			rest++;
 		server.largest = parse_number(rest, &n) ? (unsigned long)n : 0;
+	} else if (after(line, "STARTTLS")) {
+		server.starttls = true;
 	} else if ((rest = after(line, "AUTH"))) {
 		server.cram_md5 |= has_word(rest, "CRAM-MD5");
 		server.plain |= has_word(rest, "PLAIN");
@@ -383,7 +388,12 @@ static bool smtp_authenticate(void)
 	if (!account.password[0] ||
 	    !(server.cram_md5 || server.plain || server.login))
 		return true;
-	if (server.cram_md5) {
+	/*
+	 * Nobody reads along if it is encrypted, and then PLAIN works with
+	 * more servers, as it does not need them to know the password.
+	 */
+	if (server.cram_md5 && !(channel_is_secure() &&
+				 (server.plain || server.login))) {
 		if (command(WAIT_COMMAND, "AUTH CRAM-MD5") < 0)
 			return false;
 		code = read_reply(WAIT_COMMAND, false);
@@ -408,7 +418,7 @@ static bool smtp_authenticate(void)
 			return true;
 		goto refused;
 	}
-	if (!account.clear) {
+	if (!account.clear && !channel_is_secure()) {
 		format(answer, sizeof(answer), "the server wants the password "
 		       "unencrypted, which MAIL SETUP does not allow");
 		return false;
@@ -483,28 +493,46 @@ static void our_name(char *to, size_t size)
 	dataset_close(d, false);
 }
 
-/* Connect and say hello. True when we may send messages. */
-static bool smtp_begin(void)
+static long say_hello(void)
 {
 	char name[130];
 	long code;
 
 	memset(&server, 0, sizeof(server));
-	if (connect(account.smtp, account.smtp_port) < 0)
-		return false;
-	code = read_reply(WAIT_GREETING, false);
-	if (kind(code) != 2)
-		return false;
 	our_name(name, sizeof(name));
 	if (command(WAIT_COMMAND, "EHLO %s", name) < 0)
-		return false;
+		return -E_CLOSED;
 	code = read_reply(WAIT_COMMAND, true);
 	if (kind(code) == 5) {		/* it does not know EHLO */
 		if (command(WAIT_COMMAND, "HELO %s", name) < 0)
-			return false;
+			return -E_CLOSED;
 		code = read_reply(WAIT_COMMAND, false);
 	}
-	return kind(code) == 2 && smtp_authenticate();
+	return code;
+}
+
+/* Connect and say hello. True when we may send messages. */
+static bool smtp_begin(void)
+{
+	/* RFC 8314: on port 465 encryption comes first. */
+	if (connect(account.smtp, account.smtp_port,
+		    account.smtp_port == 465) < 0)
+		return false;
+	if (kind(read_reply(WAIT_GREETING, false)) != 2)
+		return false;
+	if (kind(say_hello()) != 2)
+		return false;
+	if (!channel_is_secure() && server.starttls) {
+		if (command(WAIT_COMMAND, "STARTTLS") < 0)
+			return false;
+		if (read_reply(WAIT_COMMAND, false) == 220) {
+			/* Forget all that it said: RFC 3207, 4.2. */
+			if (encrypt(account.smtp) < 0 ||
+			    kind(say_hello()) != 2)
+				return false;
+		}
+	}
+	return open && safe_enough(account.smtp) && smtp_authenticate();
 }
 
 static void smtp_end(void)
@@ -886,7 +914,7 @@ static void adopt_orphans(void)
 
 static void send_queue(void)
 {
-	static char trouble[sizeof(answer)];
+	static char trouble[sizeof(answer)], how[16] = "";
 	char name[FULL_NAME_SIZE] = "";
 	struct dataset_info info;
 	int sent = 0, waiting = 0;
@@ -923,6 +951,7 @@ static void send_queue(void)
 			}
 		}
 		if (ready && open) {
+			format(how, sizeof(how), "%s", how_secure());
 			if (server.largest && m.size > server.largest) {
 				format(answer, sizeof(answer), "The message "
 				       "has %lu bytes, and %s takes only %lu",
@@ -956,9 +985,9 @@ static void send_queue(void)
 		format(sent_status, sizeof(sent_status),
 		       "%s  %d waiting: %s", time, waiting, trouble);
 	else
-		format(sent_status, sizeof(sent_status), "%s  OK", time);
+		format(sent_status, sizeof(sent_status), "%s  OK, %s", time, how);
 	if (trouble[0] && (!old_sent[17] || memcmp(old_sent + 18,
-			"OK", 3) == 0))
+			"OK", 2) == 0))
 		notice("Mail waits to be sent: %s", trouble);
 }
 
@@ -979,7 +1008,7 @@ static long table_size;
 static bool has_uids;
 
 static struct {
-	bool cram_md5;
+	bool cram_md5, stls;
 } can;
 
 /* True if the answer is +OK. Otherwise it is the reason. */
@@ -1043,6 +1072,7 @@ static void ask_capabilities(void)
 		const char *rest;
 		long n;
 
+		can.stls |= after(line, "STLS") != NULL;
 		if ((rest = after(line, "SASL")))
 			can.cram_md5 = has_word(rest, "CRAM-MD5");
 		if ((rest = after(line, "LOGIN-DELAY"))) {
@@ -1106,6 +1136,14 @@ static bool pop3_authenticate(const char *stamp)
 	struct md5 md5;
 	size_t length;
 
+	/* As for SMTP: if nobody reads along, the simplest way is best. */
+	if (channel_is_secure()) {
+		if (pop3("USER %s", account.user) &&
+		    pop3("PASS %s", account.password))
+			return true;
+		if (is_other_trouble())
+			return false;
+	}
 	if (stamp[0]) {			/* RFC 1939, 7: APOP */
 		md5_begin(&md5);
 		md5_add(&md5, stamp, strlen(stamp));
@@ -1138,6 +1176,8 @@ static bool pop3_authenticate(const char *stamp)
 		if (is_other_trouble())
 			return false;
 	}
+	if (channel_is_secure())
+		return false;		/* we have tried that */
 	if (!account.clear) {
 		if (!stamp[0] && !can.cram_md5)
 			format(answer, sizeof(answer), "the server wants the "
@@ -1454,6 +1494,8 @@ static enum fetched retrieve(long n)
 	return FETCHED;
 }
 
+static char how[16];			/* was it encrypted? */
+
 /* Returns how many messages came, or a negative number with the reason. */
 static long collect(void)
 {
@@ -1463,15 +1505,30 @@ static long collect(void)
 	bool failed = false, refused = false;
 	static char reason[300];
 
-	if (connect(account.pop3, account.pop3_port) < 0)
+	if (connect(account.pop3, account.pop3_port,
+		    account.pop3_port == 995) < 0)
 		return -1;
 	if (!pop3_reply())
 		return -1;
 	if (!find_stamp(stamp, sizeof(stamp)))
 		stamp[0] = '\0';
 	ask_capabilities();
+	if (!channel_is_secure() && can.stls && pop3("STLS")) {
+		if (encrypt(account.pop3) < 0)
+			return -1;
+		/* RFC 2595, 4: nothing said before this counts any more. */
+		stamp[0] = '\0';
+		ask_capabilities();
+	}
 	if (!open)
 		return -1;
+	if (!safe_enough(account.pop3)) {
+		format(reason, sizeof(reason), "%s", answer);
+		pop3("QUIT");
+		format(answer, sizeof(answer), "%s", reason);
+		return -1;
+	}
+	format(how, sizeof(how), "%s", how_secure());
 	if (!pop3_authenticate(stamp)) {
 		bool other = is_other_trouble();
 
@@ -1565,7 +1622,7 @@ static void collect_mail(void)
 		       "%s  Failed: %s", time, answer);
 	else
 		format(collected_status, sizeof(collected_status),
-		       "%s  OK, %ld new", time, result);
+		       "%s  OK, %ld new, %s", time, result, how);
 	if (result < 0 && (!old_collected[17] ||
 			   memcmp(old_collected + 18, "OK", 2) == 0))
 		notice("Mail could not be collected: %s", answer);

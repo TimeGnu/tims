@@ -58,8 +58,11 @@ message out of it. MAIL SAVE 7 2 PHOTO copies part 2 of message 7.
 NETWORK
 
 IRC host nickname opens a chat; PF1 there shows its commands.
-FETCH http://host/file NAME copies a file from a web server into your
+FETCH https://host/file NAME copies a file from a web server into your
 dataset NAME; add TEXT if it consists of lines. NET shows the state of
-the network, and CONNECT host port talks to any server in lines.
+the network, and CONNECT host port TLS talks to any server in lines.
+These connections are encrypted, and the server has to prove who it is.
+For one that cannot do that, use http: with FETCH, add PLAIN to IRC or
+leave out TLS with CONNECT. Then anyone on the way can read along.
 
 While a program runs, type CANCEL on its own to stop it.

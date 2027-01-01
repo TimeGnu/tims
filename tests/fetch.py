@@ -139,7 +139,8 @@ http {{
         s = fetch(f"{odd}/circle none")
         check("a server that sends us in circles", "circles" in s, s)
         s = fetch(f"{odd}/secure none")
-        check("encryption is still to come", "encryption" in s, s)
+        check("a server that sends us to an encrypted one",
+              "Moved to https://example.org/" in s and "READY (8)" in s, s)
         s = fetch(f"{odd}/nonsense none")
         check("nonsense", "makes no sense" in s, s)
         s = fetch(f"{odd}/badchunk none")

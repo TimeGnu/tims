@@ -63,6 +63,7 @@ struct mail_account {
 	char smtp[128], pop3[128];	/* hosts; empty if there is none */
 	long smtp_port, pop3_port;
 	char user[128], password[128];	/* no password: none is needed */
+	bool encrypt;			/* insist on that: RFC 8314 */
 	bool clear;			/* may send it unencrypted */
 	bool keep;			/* leave messages on the server */
 };

@@ -19,8 +19,8 @@ for `s390x`. On Debian-based systems the last two are the packages
 This creates `disk/tims.fba`, a bootable disk. Building again upgrades
 TIMS on that disk and keeps your own datasets, and `make clean` leaves it
 alone. To bring your datasets to a new version, copy your old
-`disk/tims.fba` into its folder and run `make` there. Shut TIMS down before you build. For a fresh start, delete the
-file.
+`disk/tims.fba` into its folder and run `make` there. Shut TIMS down before
+you build. For a fresh start, delete the file.
 
 ## Running
 
@@ -122,10 +122,12 @@ Then, in TIMS:
     NET                         the state of the network
     NET PING 9.9.9.9
     NET LOOKUP www.gnu.org
-    CONNECT host port           talk to a server in lines of text
-    FETCH http://host/file NAME copy a file into your dataset NAME; add
+    FETCH https://host/file NAME
+                                copy a file into your dataset NAME; add
                                 TEXT if it consists of lines
     IRC host nickname           chat; needs a 3270
+    CONNECT host port TLS       talk to a server in lines of text; without
+                                TLS it is not encrypted
 
 If the addresses 192.168.200.x are in use on your network, choose others
 in steps 2 and 3 and, with `EDIT SYSTEM.NETWORK`, in TIMS. It also names
@@ -134,7 +136,9 @@ the name servers.
 In IRC, `/join #channel` enters a channel, and what you type then goes to
 everyone in it. PF1 shows the other commands and PF3 leaves. Each channel
 and each person who writes to you alone has a window; PF10 and PF11 go
-through them. The usual port is 6667; for another, write `IRC host:port`.
+through them. IRC uses port 6697 and encrypts; for another port, write
+`IRC host:port`. If a server has no encryption, add `PLAIN` at the end; the
+usual port is then 6667.
 
 ### Internet mail
 
@@ -148,41 +152,24 @@ Each user has an account of their own with a provider. In TIMS:
     MAIL CANCEL n               take a message out of the queue
     MAIL SAVE n part name       copy a file that came with message n
 
-TIMS sends by SMTP (RFC 5321 and 6409, port 587) and collects by POP3
-(RFC 1939, port 110), every ten minutes. If a server does not answer, it
-tries again for five days. `EDIT SYSTEM.MAIL` changes these times; then
-they count from the next round.
+TIMS sends by SMTP (RFC 5321 and 6409) and collects by POP3 (RFC 1939),
+every ten minutes. If a server does not answer, it tries again for five
+days. `EDIT SYSTEM.MAIL` changes these times; then they count from the next
+round.
 
-Most providers want an encrypted connection, which TIMS cannot make yet.
-Until then, let a program such as stunnel on the machine that runs
-Hercules do it. For a provider whose servers are `smtp.example.org` and
-`pop.example.org`, this is its configuration:
+MAIL SETUP asks whether to insist on encryption. Say yes unless you have a
+reason not to. Then the usual ports are 465 and 995, where everything is
+encrypted from the start (RFC 8314). If your provider names port 587 or 110,
+write `host:587` or `host:110`, and TIMS begins with STARTTLS or STLS there.
+It sends neither password nor mail before the connection is safe. Many
+providers want a separate password for mail programs, and some accept none
+at all; those do not work.
 
-    client = yes
-    [smtp]
-    accept = 192.168.200.1:587
-    connect = smtp.example.org:465
-    verifyChain = yes
-    CApath = /etc/ssl/certs
-    checkHost = smtp.example.org
-    [pop3]
-    accept = 192.168.200.1:110
-    connect = pop.example.org:995
-    verifyChain = yes
-    CApath = /etc/ssl/certs
-    checkHost = pop.example.org
+If you do not insist, TIMS still encrypts when the server offers it. When
+not, it proves the password without sending it, if the server can do that
+(APOP or CRAM-MD5), and otherwise refuses, unless you have allowed it.
 
-Start it with `sudo stunnel file`. If the provider offers only port 587
-for sending, connect to that and add the line `protocol = smtp`.
-
-In MAIL SETUP, both servers are then `192.168.200.1`. Your password goes
-only as far as your own machine before it is encrypted, so you can allow
-it to be sent unencrypted. Many providers want a separate password for
-mail programs, and some accept none at all; those do not work.
-
-TIMS proves the password without sending it if the server can do that
-(APOP or CRAM-MD5). Otherwise it refuses, unless you have allowed it. The
-password is in `MAIL.ACCOUNT`, which only you can read in TIMS, but it is
+The password is in `MAIL.ACCOUNT`, which only you can read in TIMS, but it is
 not encrypted there: whoever has the disk file has the password.
 
 Messages can contain anything that is text. Files can be received but not
@@ -190,7 +177,20 @@ sent yet.
 
 ### Encryption
 
-Nothing is encrypted yet. Do not send passwords over these connections.
+TIMS encrypts with TLS 1.3 or 1.2. It always checks that the server has a
+certificate for its name from someone in `SYSTEM.TRUST`, which is the list
+that Mozilla's programs use. There is no way to go on without. To trust
+someone else as well, such as an authority of your own, put their
+certificates in `SYSTEM.TRUST.LOCAL`, in PEM format:
+
+    FETCH http://192.168.200.1/ca.pem SYSTEM.TRUST.LOCAL TEXT
+
+Two things matter for this to be safe. The clock of the machine that runs
+Hercules has to be right, as certificates are valid only for a time. And the
+processor has to have true random numbers; TIMS refuses to encrypt without.
+Hercules has them, and takes them from your system.
+
+What goes between your 3270 and Hercules is not encrypted.
 
 ## Testing
 
@@ -201,7 +201,8 @@ fail, works at its console and at 3270 terminals, and kills it in the
 middle of disk writes. It takes a few minutes, and needs `s3270`, the
 scriptable terminal from the x3270 family. The network tests also need
 root, `iproute2`, `dnsmasq`, `nginx`, `ngircd`,
-`inspircd`, `postfix` and `dovecot-pop3d`, and are skipped without. They do not use the internet.
+`inspircd`, `postfix`, `dovecot-pop3d` and `openssl`, and are skipped
+without. They do not use the internet.
 
 ## Wait codes
 

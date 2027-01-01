@@ -1,13 +1,14 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Copyright (C) 2026 The TIMS contributors */
 /*
- * IRC host[:port] [nickname]: chat, on a 3270.
+ * IRC host[:port] [nickname] [PLAIN]: chat, on a 3270. The connection is
+ * encrypted unless one says PLAIN.
  *
  * Each channel, and each person who writes to us alone, has a window that
  * keeps its latest lines. Window 1 is for the server. The input line is
  * written only in answer to Enter, so nothing disturbs what one types.
  */
-#include <tims/net.h>
+#include <tims/channel.h>
 #include <tims/screen.h>
 
 #define WIDTH		(COLUMNS - 1)	/* after the attribute */
@@ -26,6 +27,7 @@
 #define TEXT_SIZE	1024
 #define PARAMETERS	16
 #define TICK		30		/* seconds */
+#define PATIENCE	60
 
 struct window {
 	char name[NAME_SIZE];		/* empty if not in use */
@@ -45,13 +47,11 @@ static struct window windows[WINDOWS];
 static struct window *shown = &windows[0];
 
 static char host[128], nick[NICK_SIZE];
-static long port = 6667;
-static long connection;
+static long port;
+static bool encrypt = true;
 static bool connected, registered, finished, show_names, alarm;
-static bool receiving;			/* in belongs to the service */
 static int quiet;			/* ticks without a word */
 
-static struct net_receive in;
 static ecb_t keyboard, timer;
 
 static char line[TEXT_SIZE];		/* from the server */
@@ -392,18 +392,18 @@ static long show(enum refresh how)
 
 /* ---- To the server ---------------------------------------------------- */
 
-static void lost(long why)
+/* why is NULL if the server has closed the connection. */
+static void lost(const char *why)
 {
 	if (!connected)
 		return;
 	connected = registered = false;
-	net_close(connection);
+	channel_close();
 	for (int i = 0; i < WINDOWS; i++)
 		if (windows[i].name[0])
 			add(&windows[i], true,
 			    "* Disconnected: %s. /RECONNECT tries again",
-			    why < 0 ? error_text(why)
-				    : "the server closed the connection");
+			    why ? why : "the server closed the connection");
 }
 
 static bool __attribute__((format(printf, 1, 2)))
@@ -424,38 +424,19 @@ send(const char *text, ...)
 	if (length > 510)
 		length = 510;
 	memcpy(message + length, "\r\n", 2);
-	result = net_send(connection, message, length + 2);
+	result = channel_send(message, length + 2, PATIENCE);
 	if (result < 0)
-		lost(result);
+		lost(channel_text());
 	return result >= 0;
-}
-
-static void receive(void)
-{
-	long result;
-
-	if (!connected)
-		return;
-	result = net_receive_start(connection, &in);
-	if (result < 0)
-		lost(result);
-	else
-		receiving = true;
 }
 
 static long connect_to_server(void)
 {
 	char user[9];
-	long result;
-
-	if (receiving)			/* ends now, as it is closed */
-		wait_for(&in.ecb);
-	receiving = false;
-	result = net_open(host, (int)port);
+	long result = channel_open(host, (int)port, encrypt, PATIENCE);
 
 	if (result < 0)
 		return result;
-	connection = result;
 	connected = true;
 	registered = false;
 	line_length = 0;
@@ -465,7 +446,6 @@ static long connect_to_server(void)
 		*p = fold(*p);
 	send("NICK %s", nick);
 	send("USER %s 0 * :%s", user, nick);
-	receive();
 	return 0;
 }
 
@@ -821,6 +801,24 @@ static void take_data(const char *data, long length)
 	}
 }
 
+/* Take all that has come, and then wait for more. */
+static void receive(void)
+{
+	static char data[NET_DATA_MAX];
+	long result = 0;
+
+	/* Show something now and then if there is no end to it. */
+	for (int i = 0; connected && i < 8; i++) {
+		result = channel_receive(data, sizeof(data), 0);
+		if (result <= 0)
+			break;
+		quiet = 0;
+		take_data(data, result);
+	}
+	if (connected && result <= 0 && result != -E_WAIT)
+		lost(result < 0 ? channel_text() : NULL);
+}
+
 /* ---- From the user ---------------------------------------------------- */
 
 static void help(void)
@@ -957,11 +955,11 @@ static void command(char *text)
 	} else if (strcmp(name, "RECONNECT") == 0) {
 		if (connected) {
 			send("QUIT :Reconnecting");
-			lost(0);
+			lost(NULL);
 		}
 		result = connect_to_server();
 		add(shown, true, "* %s: %s", host,
-		    result < 0 ? error_text(result) : "connected");
+		    result < 0 ? channel_text() : "connected");
 	} else if (strcmp(name, "PART") == 0 || strcmp(name, "ME") == 0 ||
 		   strcmp(name, "TOPIC") == 0 || strcmp(name, "NAMES") == 0 ||
 		   strcmp(name, "KICK") == 0 || strcmp(name, "INVITE") == 0) {
@@ -1056,11 +1054,27 @@ static bool parse_parameter(const char *p)
 		if (!parse_number(number, &port))
 			return false;
 	}
-	while (*p == ' ')
-		p++;
-	if (*p) {
-		format(nick, sizeof(nick), "%s", p);
-	} else {
+	while (*p) {			/* a nickname and PLAIN, or either */
+		char word[NICK_SIZE], small[NICK_SIZE];
+
+		for (used = 0; *p && *p != ' '; p++)
+			if (used + 1 < sizeof(word))
+				word[used++] = *p;
+		word[used] = '\0';
+		while (*p == ' ')
+			p++;
+		format(small, sizeof(small), "%s", word);
+		make_upper(small);
+		if (strcmp(small, "PLAIN") == 0)
+			encrypt = false;
+		else if (!nick[0])
+			format(nick, sizeof(nick), "%s", word);
+		else
+			return false;
+	}
+	if (!port)
+		port = encrypt ? 6697 : 6667;	/* RFC 7194, and habit */
+	if (!nick[0]) {
 		session_user(nick);
 		for (char *c = nick; *c; c++)
 			*c = fold(*c);
@@ -1081,18 +1095,18 @@ static void tick(void)
 	if (quiet == 4)
 		send("PING :%s", host);
 	else if (quiet == 8)
-		lost(-E_TIMEOUT);
+		lost(error_text(-E_TIMEOUT));
 }
 
 int program(const char *parameter)
 {
 	static struct screen_input input;
-	ecb_t *const events[3] = { &keyboard, &timer, &in.ecb };
+	ecb_t *const events[3] = { &keyboard, &timer, channel_ecb() };
 	enum refresh how = EVERYTHING;
 	long result;
 
 	if (!parse_parameter(parameter)) {
-		say("Usage: IRC host[:port] [nickname]");
+		say("Usage: IRC host[:port] [nickname] [PLAIN]");
 		return 8;
 	}
 	format(windows[0].name, sizeof(windows[0].name), "%s", host);
@@ -1104,31 +1118,27 @@ int program(const char *parameter)
 	result = connect_to_server();
 	if (result < 0) {
 		screen_end();
-		say("%s: %s", host, error_text(result));
+		say("%s: %s", host, channel_text());
+		if (encrypt)
+			say("If this server has no encryption, add PLAIN. "
+			    "Then anyone on the way can read along");
 		return 8;
 	}
-	add(&windows[0], false, "Connected. PF1 shows the commands");
+	add(&windows[0], false, "Connected%s. PF1 shows the commands",
+	    encrypt ? " and encrypted" : ", but not encrypted");
 	timer_start(&timer, TICK * 100);
 	for (;;) {
+		receive();
 		if (show(how) < 0)
 			return 12;		/* the terminal has gone */
 		how = UPDATE;
 		keyboard = 0;
 		result = screen_poll(&input, &keyboard);
 		if (result == -E_WAIT) {
-			wait_any(events, receiving ? 3 : 2);
+			if (!connected || !channel_pending())
+				wait_any(events, connected ? 3 : 2);
 			if (timer & ECB_POSTED)
 				tick();
-			if (receiving && (in.ecb & ECB_POSTED)) {
-				receiving = false;
-				quiet = 0;
-				result = net_receive_result(&in);
-				if (connected && result > 0)
-					take_data(in.data, result);
-				else
-					lost(result);
-				receive();
-			}
 			continue;
 		}
 		if (result < 0)
@@ -1137,8 +1147,7 @@ int program(const char *parameter)
 		if (finished)
 			break;
 	}
-	if (connected)
-		net_close(connection);
+	channel_close();
 	screen_end();
 	say("IRC: goodbye");
 	return finished ? 0 : 12;

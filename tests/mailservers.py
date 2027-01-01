@@ -41,7 +41,7 @@ def wait_port(port, up=True):
 class Dovecot:
     """POP3, and it checks passwords for Postfix"""
 
-    def __init__(self, folder, port, extra=""):
+    def __init__(self, folder, port, certificate, extra=""):
         self.folder = os.path.join(folder, "dovecot")
         self.port = port
         os.makedirs(self.folder, exist_ok=True)
@@ -63,7 +63,9 @@ log_path = {self.folder}/log
 auth_verbose = yes
 protocols = pop3
 listen = {HOST}
-ssl = no
+ssl = yes
+ssl_cert = <{certificate}.pem
+ssl_key = <{certificate}.key
 first_valid_uid = 1
 disable_plaintext_auth = yes
 auth_mechanisms = plain login apop cram-md5
@@ -83,7 +85,7 @@ service pop3-login {{
     port = {port}
   }}
   inet_listener pop3s {{
-    port = 0
+    port = 995
   }}
 }}
 service anvil {{
@@ -157,7 +159,7 @@ service auth {{
 
 
 class Postfix:
-    def __init__(self, folder, port, dovecot, extra=""):
+    def __init__(self, folder, port, dovecot, certificate, extra=""):
         self.folder = os.path.join(folder, "postfix")
         self.port = port
         os.makedirs(f"{self.folder}/etc")
@@ -194,6 +196,11 @@ smtpd_sasl_auth_enable = yes
 smtpd_sasl_type = dovecot
 smtpd_sasl_path = {dovecot.folder}/auth
 smtpd_sasl_security_options = noanonymous, noplaintext
+smtpd_sasl_tls_security_options = noanonymous
+smtpd_tls_security_level = may
+smtpd_tls_cert_file = {certificate}.pem
+smtpd_tls_key_file = {certificate}.key
+smtpd_tls_loglevel = 1
 smtpd_recipient_restrictions = permit_sasl_authenticated, reject
 smtpd_relay_restrictions = permit_sasl_authenticated, reject
 smtpd_helo_required = yes
@@ -208,6 +215,8 @@ message_size_limit = 200000
                   encoding="utf-8") as f:
             f.write(f"""
 {HOST}:{port} inet n - n - - smtpd
+{HOST}:465 inet n - n - - smtpd -o smtpd_tls_wrappermode=yes
+tlsmgr unix - - n 1000? 1 tlsmgr
 cleanup unix n - n - 0 cleanup
 qmgr unix n - n 300 1 qmgr
 rewrite unix - - n - - trivial-rewrite

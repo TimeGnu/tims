@@ -137,6 +137,7 @@ struct job_request {
 #define E_REFUSED	17	/* the other side does not want to talk */
 #define E_TIMEOUT	18	/* no answer */
 #define E_CLOSED	19	/* the connection has ended */
+#define E_SECURE	20	/* it cannot be encrypted, or not safely */
 
 /*
  * An event control block is a 32-bit word: a posted bit and a completion

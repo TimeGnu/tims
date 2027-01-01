@@ -191,6 +191,8 @@ long mail_account_load(const char *user, struct mail_account *a)
 		else if (memcmp(line, "PASSWORD ", 9) == 0)
 			format(a->password, sizeof(a->password), "%s",
 			       line + 9);	/* may begin with blanks */
+		else if ((v = value_for(line, "ENCRYPT")))
+			a->encrypt = upper(*v) == 'Y';
 		else if ((v = value_for(line, "CLEARTEXT")))
 			a->clear = upper(*v) == 'Y';
 		else if ((v = value_for(line, "KEEP")))
@@ -211,7 +213,7 @@ long mail_account_save(const char *user, const struct mail_account *a)
 	d = dataset_open(name, OPEN_OUTPUT, FORMAT_VARIABLE, 0);
 	if (d < 0)
 		return d;
-	for (int i = 0; i < 8 && result >= 0; i++) {
+	for (int i = 0; i < 9 && result >= 0; i++) {
 		size_t length = 0;
 
 		switch (i) {
@@ -246,6 +248,10 @@ long mail_account_save(const char *user, const struct mail_account *a)
 		case 7:
 			length = format(line, sizeof(line), "KEEP %s",
 					a->keep ? "YES" : "NO");
+			break;
+		case 8:
+			length = format(line, sizeof(line), "ENCRYPT %s",
+					a->encrypt ? "YES" : "NO");
 			break;
 		}
 		result = put_record(d, line, length);
